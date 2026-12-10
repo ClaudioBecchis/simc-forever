@@ -6,7 +6,6 @@
 #include "simulationcraft.hpp"
 #include "action/parse_effects.hpp"
 
-#include "class_modules/sc_mage.hpp"
 #include "class_modules/apl/mage.hpp"
 #include "sim/cooldown.hpp"
 
@@ -299,6 +298,7 @@ struct evocation_t : public mage_spell_t
   {
     parse_options( options_str );
     channeled = true;
+    harmful = false;
   }
 };
 
@@ -312,6 +312,9 @@ struct arcane_intellect_t : public mage_spell_t
   {
     parse_options( options_str );
     harmful = false;
+    // Buff solo se l'override e' configurato, per evitare double-application
+    // con player_t::parse_raid_buffs() che gia' applica l'arcane_intellect raid buff.
+    background = sim->overrides.arcane_intellect != 0;
   }
 };
 
@@ -680,7 +683,7 @@ void mage_t::init_spells()
   // Presence of Mind cooldown: 180s (gestito da spell 12043)
 
   // Arcane Instability — passive: +3%/6%/9% damage, +3%/6%/9% crit
-  // Spell 15058 non in DBC, ma il talento è rilevato da find_talent_spell
+    // Spell 15058 nel DBC (talento Arcano row=6 col=3, max_rank=3)
   // I valori sono confermati da WoWSims: 3%/rank damage + 3%/rank crit
   // apply via player_talent_t.rank()
 

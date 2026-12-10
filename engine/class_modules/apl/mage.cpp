@@ -3,6 +3,8 @@
 #include "player/action_priority_list.hpp"
 #include "player/player.hpp"
 
+#include "sim/sim.hpp"
+
 namespace mage_apl
 {
 std::string potion( const player_t* )
@@ -35,8 +37,11 @@ void mage( player_t* p )
   action_priority_list_t* precombat = p->get_action_priority_list( "precombat" );
   action_priority_list_t* default_  = p->get_action_priority_list( "default" );
 
-  // Precombat: Arcane Intellect buff (Intellect +3, 1h duration)
-  precombat->add_action( "arcane_intellect" );
+  // Precombat: Arcane Intellect buff (Intellect +3, 1h duration).
+  // Gato sull'override per evitare double-application con
+  // player_t::parse_raid_buffs() che gia' applica l'arcane_intellect raid buff.
+  if ( p->sim->overrides.arcane_intellect != 0 )
+    precombat->add_action( "arcane_intellect" );
 
   // Arcane talents: cooldowns BEFORE main spells
   // Check via debug_cast<mage_t*> to avoid modifying player_t base class
