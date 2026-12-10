@@ -793,10 +793,10 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
   if ( name == "arcane_brilliance" )
     return new arcane_brilliance_t( this, options_str );
 
-  // Presence of Mind — cooldown istantaneo (talento, non in DBC)
+  // Presence of Mind — spell 12043, -100% cast time sul prossimo spell (cooldown 180s)
   if ( name == "presence_of_mind" )
     return new presence_of_mind_t( this, options_str );
-  // Arcane Power — cooldown 180s, +30% danno, +30% mana cost, 15s durata (talento, non in DBC)
+  // Arcane Power — spell 12042, +30% dmg, +30% mana cost, 15s durata, cooldown 180s
   if ( name == "arcane_power" )
     return new arcane_power_action_t( this, options_str );
 
