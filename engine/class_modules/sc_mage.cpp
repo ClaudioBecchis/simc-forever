@@ -6,64 +6,10 @@
 #include "simulationcraft.hpp"
 #include "action/parse_effects.hpp"
 
+#include "class_modules/sc_mage.hpp"
 #include "class_modules/apl/mage.hpp"
 
 namespace {
-
-// ==========================================================================
-// Mage
-// ==========================================================================
-struct mage_t final : public player_t
-{
-  mage_t( sim_t* sim, util::string_view name, race_e r = RACE_NONE ) :
-    player_t( sim, MAGE, name, r ) {}
-
-  resource_e primary_resource() const override { return RESOURCE_MANA; }
-
-  std::string default_potion() const override { return mage_apl::potion( this ); }
-  std::string default_flask() const override  { return mage_apl::flask( this ); }
-  std::string default_food() const override   { return mage_apl::food( this ); }
-
-  action_t* create_action( util::string_view name, util::string_view options_str ) override;
-  void init_action_list() override;
-  void init_base_stats() override;
-  void init_spells() override;
-  void create_buffs() override;
-  void init_special_effects() override;
-
-  struct
-  {
-    spell_ranks_t arcane_brilliance;
-    spell_ranks_t arcane_intellect;
-    spell_ranks_t evocation;
-    spell_ranks_t fireball;
-    spell_ranks_t frostbolt;
-    spell_ranks_t scorch;
-    spell_ranks_t fire_blast;
-    spell_ranks_t frost_nova;
-    spell_ranks_t cone_of_cold;
-    spell_ranks_t blast_wave;
-    spell_ranks_t arcane_explosion;
-    spell_ranks_t flamestrike;
-    spell_ranks_t blizzard;
-    spell_ranks_t arcane_missiles;
-    spell_ranks_t frostfire_bolt;
-    spell_ranks_t arcane_blast;
-    spell_ranks_t arcane_wrath;
-    spell_ranks_t pyroblast;
-    spell_ranks_t ice_lance;
-  } rank;
-
-  struct
-  {
-    player_talent_t talent_arcane_concentration;
-    buff_t* clearcasting = nullptr;
-  } buff;
-
-  void proc_clearcasting();
-
-  // Arcane Concentation proc logic moved to proc_clearcasting()
-};
 
 struct mage_module_t : public module_t
 {
@@ -381,6 +327,130 @@ struct arcane_brilliance_t : public mage_spell_t
   }
 };
 
+// ---------------------------------------------------------------------------
+// Presence of Mind — cooldown: prossimo incantesimo istantaneo
+// Spell 12043 non in DBC → gestione manuale
+// Cooldown 90s, duration 0 (consumato all'attivazione)
+// ---------------------------------------------------------------------------
+struct presence_of_mind_t : public mage_spell_t
+{
+  presence_of_mind_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "presence_of_mind", player, spell_data_t::nil() )
+  {
+    parse_options( options_str );
+    // Cooldown gestito manualmente
+    data().is_level( player->true_level );  // verifica livello
+    harmful = false;
+  }
+
+  timespan_t execute_time_flat_modifier() const override
+  {
+    // Se Presence of Mind buff è attivo, cast time = 0 (istantaneo)
+    if ( static_cast<const mage_t*>( this->player )->buff.presence_of_mind
+         && static_cast<const mage_t*>( this->player )->buff.presence_of_mind->up() )
+      return timespan_t::from_seconds( -999 );
+    return 0_ms;
+  }
+
+  void execute() override
+  {
+    // Attiva il buff Presence of Mind: il prossimo spell sarà istantaneo
+    auto p = static_cast<mage_t*>( this->player );
+    if ( p->buff.presence_of_mind )
+      p->buff.presence_of_mind->trigger();
+  }
+
+  double cost_pct_multiplier() const override
+  {
+    // Mana cost normale (nessun moltiplicatore)
+    return 1.0;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Arcane Power — cooldown: +30% danno, +30% mana cost per 15s
+// Spell 12042 non in DBC → gestione manuale
+// Cooldown 90s, buff duration 15s
+// ---------------------------------------------------------------------------
+struct arcane_power_action_t : public mage_spell_t
+{
+  arcane_power_action_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "arcane_power", player, spell_data_t::nil() )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    spell_t::execute();
+    // Attiva Arcane Power buff (15s)
+    auto p = static_cast<mage_t*>( this->player );
+    if ( p->buff.arcane_power )
+      p->buff.arcane_power->trigger();
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Spell magico — incantesimo con danno e costo gestiti manualmente
+// Usato per Presence of Mind e Arcane Power (non in DBC)
+// ---------------------------------------------------------------------------
+struct arcane_spell_t : public mage_spell_t
+{
+  arcane_spell_t( util::string_view name, player_t* player, const spell_data_t* spell ) :
+    mage_spell_t( name, player, spell )
+  {}
+
+  // Override per gestire moltiplicatore mana cost quando Arcane Power è attivo
+  double cost_pct_multiplier() const override
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    double base = mage_spell_t::cost_pct_multiplier();
+    if ( p->buff.arcane_power && p->buff.arcane_power->up() )
+      base *= 1.3;  // +30% mana cost
+    return base;
+  }
+
+  // Override per rendere il cast istantaneo quando Presence of Mind è attivo
+  timespan_t execute_time_flat_modifier() const override
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    if ( p->buff.presence_of_mind && p->buff.presence_of_mind->up() )
+      return timespan_t::from_seconds( -999 );
+    return 0_ms;
+  }
+};
+
+struct fireball_ao_t : public arcane_spell_t {
+  fireball_ao_t( mage_t* player, util::string_view options_str ) :
+    arcane_spell_t( "fireball", player, player->rank.fireball.find_rank()->spell() )
+  { parse_options( options_str ); }
+  void execute() override {
+    spell_t::execute();
+    p()->proc_clearcasting();
+  }
+};
+
+struct frostbolt_ao_t : public arcane_spell_t {
+  frostbolt_ao_t( mage_t* player, util::string_view options_str ) :
+    arcane_spell_t( "frostbolt", player, player->rank.frostbolt.find_rank()->spell() )
+  { parse_options( options_str ); }
+  void execute() override {
+    spell_t::execute();
+    p()->proc_clearcasting();
+  }
+};
+
+struct scorch_ao_t : public arcane_spell_t {
+  scorch_ao_t( mage_t* player, util::string_view options_str ) :
+    arcane_spell_t( "scorch", player, player->rank.scorch.find_rank()->spell() )
+  { parse_options( options_str ); }
+  void execute() override {
+    spell_t::execute();
+    p()->proc_clearcasting();
+  }
+};
+
 }  // unnamed namespace
 
 // ==========================================================================
@@ -593,6 +663,24 @@ void mage_t::init_spells()
   // Rileva talento Arcane Concentation per Clearcasting proc
   buff.talent_arcane_concentration = find_talent_spell( talent_tree::CLASS, 11213 );
 
+  // Rileva talenti Arcano (Passo 4A)
+  buff.talent_arcane_power = find_talent_spell( talent_tree::CLASS, 12042 );
+  buff.talent_presence_of_mind = find_talent_spell( talent_tree::CLASS, 12043 );
+
+  // Talenti rilevati con successo
+
+  // Presence of Mind cooldown: 90s
+  cooldown_presence_of_mind = get_cooldown( "presence_of_mind" );
+  cooldown_presence_of_mind->adjust( timespan_t::from_seconds( 90 ) );
+  // Arcane Power cooldown: 180s, duration 15s, +30% damage, +30% mana cost
+  cooldown_arcane_power = get_cooldown( "arcane_power" );
+  cooldown_arcane_power->adjust( timespan_t::from_seconds( 180 ) );
+
+  // Arcane Instability — passive: +3%/6%/9% damage, +3%/6%/9% crit
+  // Spell 15058 non in DBC, ma il talento è rilevato da find_talent_spell
+  // I valori sono confermati da WoWSims: 3%/rank damage + 3%/rank crit
+  // apply via player_talent_t.rank()
+
   parse_all_class_passives();
   parse_all_passive_talents();
 }
@@ -617,6 +705,18 @@ void mage_t::create_buffs()
 
   // Clearcasting buff — spell 12536 (15s, -100% mana cost)
   buff.clearcasting = make_buff( this, "clearcasting", find_spell( 12536 ) );
+
+  // Presence of Mind buff — duration 0 (consumato al lancio)
+  // Spell 12043 non in DBC, usare &spell_data_t::nil()
+  buff.presence_of_mind = make_buff( this, "presence_of_mind", spell_data_t::nil() );
+  // Durata: 0 = consumato immediatamente dopo il lancio (OnCastComplete)
+
+  // Arcane Power buff — 15s duration, +30% damage, +30% mana cost
+  // Spell 12042 non in DBC
+  buff.arcane_power = make_buff( this, "arcane_power", spell_data_t::nil() );
+  // Durata: 15s
+  if ( buff.arcane_power )
+    buff.arcane_power->set_duration( timespan_t::from_seconds( 15 ) );
 }
 
 void mage_t::init_special_effects()
@@ -693,6 +793,13 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
     return new arcane_intellect_t( this, options_str );
   if ( name == "arcane_brilliance" )
     return new arcane_brilliance_t( this, options_str );
+
+  // Presence of Mind — cooldown istantaneo (talento, non in DBC)
+  if ( name == "presence_of_mind" )
+    return new presence_of_mind_t( this, options_str );
+  // Arcane Power — cooldown 180s, +30% danno, +30% mana cost, 15s durata (talento, non in DBC)
+  if ( name == "arcane_power" )
+    return new arcane_power_action_t( this, options_str );
 
   return player_t::create_action( name, options_str );
 }

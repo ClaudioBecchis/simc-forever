@@ -1,6 +1,7 @@
 #pragma once
 
 #include "player/player.hpp"
+#include "class_modules/sc_mage.hpp"
 
 #include <string>
 

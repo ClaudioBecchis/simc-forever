@@ -43,5 +43,17 @@ void mage( player_t* p )
 
   // Evocation — channel mana recovery when mana is low (0-100 scale)
   default_->add_action( "evocation,if=mana.pct<30" );
+
+  // Arcane talents: add cooldowns when talents are detected
+  // Check via debug_cast<mage_t*> to avoid modifying player_t base class
+  auto m = debug_cast<mage_t*>( p );
+  if ( m && m->buff.talent_presence_of_mind.ok() )
+  {
+    default_->add_action( "presence_of_mind,if=!buff.presence_of_mind.up" );
+  }
+  if ( m && m->buff.talent_arcane_power.ok() )
+  {
+    default_->add_action( "arcane_power,if=!buff.arcane_power.up" );
+  }
 }
 }  // namespace mage_apl
