@@ -56,11 +56,13 @@ struct mage_t final : public player_t
 
   struct
   {
+    player_talent_t talent_arcane_concentration;
     buff_t* clearcasting = nullptr;
   } buff;
 
-  // Arcane Concentation proc logic is inline in each spell execute() method
-  // (WotLK spell ID 11213 not in TBC dbc files)
+  void proc_clearcasting();
+
+  // Arcane Concentation proc logic moved to proc_clearcasting()
 };
 
 struct mage_module_t : public module_t
@@ -116,13 +118,7 @@ struct fireball_t : public mage_spell_t
   {
     spell_t::execute();
 
-    // Clearcasting: Arcane Concentation proc — 5% chance per spell cast
-    // (Full talent: 5/10/15/20/25% at ranks 1-5; using 5% as baseline)
-    // WotLK spell data not in TBC dbc → use direct proc instead of special_effect_t
-    if ( p()->rng().roll( 0.05 ) )
-    {
-      p()->buff.clearcasting->trigger( timespan_t::from_seconds( 10 ) );
-    }
+    p()->proc_clearcasting();
   }
 };
 
@@ -140,12 +136,7 @@ struct frostbolt_t : public mage_spell_t
   void execute() override
   {
     spell_t::execute();
-
-    // Arcane Concentation proc
-    if ( p()->rng().roll( 0.05 ) )
-    {
-      p()->buff.clearcasting->trigger( timespan_t::from_seconds( 10 ) );
-    }
+    p()->proc_clearcasting();
   }
 };
 
@@ -164,11 +155,7 @@ struct scorch_t : public mage_spell_t
   {
     spell_t::execute();
 
-    // Arcane Concentation proc
-    if ( p()->rng().roll( 0.05 ) )
-    {
-      p()->buff.clearcasting->trigger( timespan_t::from_seconds( 10 ) );
-    }
+    p()->proc_clearcasting();
   }
 };
 
@@ -429,7 +416,7 @@ void mage_t::init_spells()
     spell_container_t().set_spell(25306 ),  // 60 - rank 12
   };
 
-  // Arcane Concentration — talento che dà Clearcasting (5/10/15/20/25% proc)
+  // Arcane Concentration — talento che dà Clearcasting (10/20/30/40/50% proc, 2%/rank)
 
   // Frostbolt: grade 0 (lv30) + grade 1 (lv4) to grade 11 (lv60)
   // Il grado 0:13439(30) è il nuovo spell 1.60; i gradi 1+ sono i legacy
@@ -603,6 +590,9 @@ void mage_t::init_spells()
     spell_container_t().set_spell( 23028 ),  // 56 - rank 1 (raid, 3600s duration)
   };
 
+  // Rileva talento Arcane Concentation per Clearcasting proc
+  buff.talent_arcane_concentration = find_talent_spell( talent_tree::CLASS, 11213 );
+
   parse_all_class_passives();
   parse_all_passive_talents();
 }
@@ -625,19 +615,40 @@ void mage_t::create_buffs()
 {
   player_t::create_buffs();
 
-  // Clearcasting buff — Clearcasting spell non nei dbc TBC, usiamo nil() e trigger manuale
-  buff.clearcasting = make_buff( this, "clearcasting", spell_data_t::nil() );
+  // Clearcasting buff — spell 12536 (15s, -100% mana cost)
+  buff.clearcasting = make_buff( this, "clearcasting", find_spell( 12536 ) );
 }
 
 void mage_t::init_special_effects()
 {
   player_t::init_special_effects();
 
-  // Arcane Concentration proc driver: after any spell cast, 5% chance to trigger Clearcasting
-  // (Full talent has 5 ranks: 5/10/15/20/25%; use 5% as default since CLASS tree talents
-  //  don't always pass through the trait system, making rank detection unreliable)
-  // Arcane Concentation proc moved into spell execute() methods
-  // (WotLK spell 11213 not in TBC dbc → special_effect_t proc_flags = 0 → callback never fires)
+  // Arcane Concentation proc driver: after any damage spell, 2%/rank chance to trigger Clearcasting.
+  // Full talent (5 ranks): 10/20/30/40/50%. Handled by proc_clearcasting() called from
+  // fireball_t::execute(), frostbolt_t::execute(), scorch_t::execute().
+}
+
+/*
+ * Clearcasting proc: se il talento Arcane Concentation è preso,
+ * la probabilità di trigger è 2% per punto talento (ranks 1-5: 10/20/30/40/50%).
+ * Il buff dura 15s e riduce del 100% il costo mana del prossimo incantesimo.
+ *
+ * Verificato con spell_query=11213: Effect#1 values=(2,4,6,8,10) → 2%/rank.
+ * Nota: la descrizione in-game dice "$m1% chance" dove m1 viene dal valore dell'effetto.
+ * Il valore 2%/rank è confermato; la descrizione in-game $/10;s1% del buff 12536
+ * indica -100% mana cost (valore -1000 / 10 = -100%).
+ */
+void mage_t::proc_clearcasting()
+{
+  if ( !buff.talent_arcane_concentration.ok() )
+    return;
+
+  double proc_chance = 0.02 * buff.talent_arcane_concentration.rank();
+  if ( proc_chance <= 0.0 )
+    return;
+
+  if ( sim->rng().roll( proc_chance ) )
+    buff.clearcasting->trigger();
 }
 
 action_t* mage_t::create_action( util::string_view name, util::string_view options_str )
