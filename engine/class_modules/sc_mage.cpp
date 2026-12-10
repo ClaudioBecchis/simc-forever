@@ -672,6 +672,7 @@ void mage_t::init_spells()
   // Rileva talenti Arcano (Passo 4A)
   buff.talent_arcane_power = find_talent_spell( talent_tree::CLASS, 12042 );
   buff.talent_presence_of_mind = find_talent_spell( talent_tree::CLASS, 12043 );
+  buff.talent_arcane_blast = find_talent_spell( talent_tree::CLASS, 400574 );
 
   // Talenti rilevati con successo
 

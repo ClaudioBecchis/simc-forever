@@ -45,6 +45,7 @@ struct mage_t final : public player_t
     player_talent_t talent_arcane_concentration;
     player_talent_t talent_arcane_power;
     player_talent_t talent_presence_of_mind;
+    player_talent_t talent_arcane_blast;
     buff_t* clearcasting = nullptr;
     buff_t* presence_of_mind = nullptr;
     buff_t* arcane_power = nullptr;
