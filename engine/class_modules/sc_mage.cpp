@@ -28,9 +28,14 @@ struct mage_t final : public player_t
   void init_action_list() override;
   void init_base_stats() override;
   void init_spells() override;
+  void create_buffs() override;
+  void init_special_effects() override;
 
   struct
   {
+    spell_ranks_t arcane_brilliance;
+    spell_ranks_t arcane_intellect;
+    spell_ranks_t evocation;
     spell_ranks_t fireball;
     spell_ranks_t frostbolt;
     spell_ranks_t scorch;
@@ -48,6 +53,14 @@ struct mage_t final : public player_t
     spell_ranks_t pyroblast;
     spell_ranks_t ice_lance;
   } rank;
+
+  struct
+  {
+    buff_t* clearcasting = nullptr;
+  } buff;
+
+  // Arcane Concentation proc logic is inline in each spell execute() method
+  // (WotLK spell ID 11213 not in TBC dbc files)
 };
 
 struct mage_module_t : public module_t
@@ -98,6 +111,19 @@ struct fireball_t : public mage_spell_t
   {
     parse_options( options_str );
   }
+
+  void execute() override
+  {
+    spell_t::execute();
+
+    // Clearcasting: Arcane Concentation proc — 5% chance per spell cast
+    // (Full talent: 5/10/15/20/25% at ranks 1-5; using 5% as baseline)
+    // WotLK spell data not in TBC dbc → use direct proc instead of special_effect_t
+    if ( p()->rng().roll( 0.05 ) )
+    {
+      p()->buff.clearcasting->trigger( timespan_t::from_seconds( 10 ) );
+    }
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -110,6 +136,17 @@ struct frostbolt_t : public mage_spell_t
   {
     parse_options( options_str );
   }
+
+  void execute() override
+  {
+    spell_t::execute();
+
+    // Arcane Concentation proc
+    if ( p()->rng().roll( 0.05 ) )
+    {
+      p()->buff.clearcasting->trigger( timespan_t::from_seconds( 10 ) );
+    }
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -121,6 +158,17 @@ struct scorch_t : public mage_spell_t
     mage_spell_t( "scorch", player, player->rank.scorch.find_rank()->spell() )
   {
     parse_options( options_str );
+  }
+
+  void execute() override
+  {
+    spell_t::execute();
+
+    // Arcane Concentation proc
+    if ( p()->rng().roll( 0.05 ) )
+    {
+      p()->buff.clearcasting->trigger( timespan_t::from_seconds( 10 ) );
+    }
   }
 };
 
@@ -307,6 +355,45 @@ struct ice_lance_t : public mage_spell_t
   }
 };
 
+// ---------------------------------------------------------------------------
+// Evocation — canalizzato, restituisce mana
+// ---------------------------------------------------------------------------
+struct evocation_t : public mage_spell_t
+{
+  evocation_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "evocation", player, player->rank.evocation.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    channeled = true;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Arcane Intellect — buff di Intelletta per se stessi / alleati
+// ---------------------------------------------------------------------------
+struct arcane_intellect_t : public mage_spell_t
+{
+  arcane_intellect_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "arcane_intellect", player, player->rank.arcane_intellect.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Arcane Brilliance — buff di Intelletto raid
+// ---------------------------------------------------------------------------
+struct arcane_brilliance_t : public mage_spell_t
+{
+  arcane_brilliance_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "arcane_brilliance", player, player->rank.arcane_brilliance.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+};
+
 }  // unnamed namespace
 
 // ==========================================================================
@@ -341,6 +428,8 @@ void mage_t::init_spells()
     spell_container_t().set_spell(10151 ),  // 60 - rank 11
     spell_container_t().set_spell(25306 ),  // 60 - rank 12
   };
+
+  // Arcane Concentration — talento che dà Clearcasting (5/10/15/20/25% proc)
 
   // Frostbolt: grade 0 (lv30) + grade 1 (lv4) to grade 11 (lv60)
   // Il grado 0:13439(30) è il nuovo spell 1.60; i gradi 1+ sono i legacy
@@ -499,6 +588,21 @@ void mage_t::init_spells()
     spell_container_t().set_spell(1240047 ),  // 56 - rank 6
   };
 
+  // Evocation — canalizzato, restituisce mana (lv20+)
+  rank.evocation = { this,
+    spell_container_t().set_spell( 12051 ),  // 20 - rank 1 (8s channel, 480s CD)
+  };
+
+  // Arcane Intellect — buff Intelletto (lv1)
+  rank.arcane_intellect = { this,
+    spell_container_t().set_spell( 1459 ),  // 1  - rank 1 (3600s duration)
+  };
+
+  // Arcane Brilliance — buff Intelletto raid (lv56)
+  rank.arcane_brilliance = { this,
+    spell_container_t().set_spell( 23028 ),  // 56 - rank 1 (raid, 3600s duration)
+  };
+
   parse_all_class_passives();
   parse_all_passive_talents();
 }
@@ -515,6 +619,25 @@ void mage_t::init_action_list()
   mage_apl::mage( this );
   use_default_action_list = true;
   player_t::init_action_list();
+}
+
+void mage_t::create_buffs()
+{
+  player_t::create_buffs();
+
+  // Clearcasting buff — Clearcasting spell non nei dbc TBC, usiamo nil() e trigger manuale
+  buff.clearcasting = make_buff( this, "clearcasting", spell_data_t::nil() );
+}
+
+void mage_t::init_special_effects()
+{
+  player_t::init_special_effects();
+
+  // Arcane Concentration proc driver: after any spell cast, 5% chance to trigger Clearcasting
+  // (Full talent has 5 ranks: 5/10/15/20/25%; use 5% as default since CLASS tree talents
+  //  don't always pass through the trait system, making rank detection unreliable)
+  // Arcane Concentation proc moved into spell execute() methods
+  // (WotLK spell 11213 not in TBC dbc → special_effect_t proc_flags = 0 → callback never fires)
 }
 
 action_t* mage_t::create_action( util::string_view name, util::string_view options_str )
@@ -552,6 +675,13 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
     return new pyroblast_t( this, options_str );
   if ( name == "ice_lance" )
     return new ice_lance_t( this, options_str );
+
+  if ( name == "evocation" )
+    return new evocation_t( this, options_str );
+  if ( name == "arcane_intellect" )
+    return new arcane_intellect_t( this, options_str );
+  if ( name == "arcane_brilliance" )
+    return new arcane_brilliance_t( this, options_str );
 
   return player_t::create_action( name, options_str );
 }

@@ -35,6 +35,9 @@ void mage( player_t* p )
   action_priority_list_t* precombat = p->get_action_priority_list( "precombat" );
   action_priority_list_t* default_  = p->get_action_priority_list( "default" );
 
+  // Precombat: Arcane Intellect buff (Intelletto +3, 1h duration)
+  precombat->add_action( "arcane_intellect" );
+
   // Core rotation: DoT + AoE + main cast
   // Flamestrike DoT refreshes before expiring
   default_->add_action( "flamestrike,if=!ticking|remains<3" );
@@ -50,6 +53,9 @@ void mage( player_t* p )
 
   // Fire Blast — instant cooldown fire damage
   default_->add_action( "fire_blast" );
+
+  // Evocation — channel mana recovery when low
+  default_->add_action( "evocation,if=mana.pct<0.3" );
 
   // Main cast: frostbolt as primary single-target damage
   default_->add_action( "frostbolt" );
