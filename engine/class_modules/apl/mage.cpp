@@ -38,22 +38,28 @@ void mage( player_t* p )
   // Precombat: Arcane Intellect buff (Intellect +3, 1h duration)
   precombat->add_action( "arcane_intellect" );
 
-  // Core rotation: frostbolt as the only main cast
+  // Arcane talents: cooldowns BEFORE frostbolt
+  // Check via debug_cast<mage_t*> to avoid modifying player_t base class
+  auto m = debug_cast<mage_t*>( p );
+
+  // Presence of Mind — talento 12043, cooldown 180s
+  if ( m && m->buff.talent_presence_of_mind.ok() )
+  {
+    // cooldown.presence_of_mind.up = ready (non in cooldown)
+    default_->add_action( "presence_of_mind,if=cooldown.presence_of_mind.up" );
+  }
+
+  // Arcane Power — talento 12042, cooldown 180s
+  if ( m && m->buff.talent_arcane_power.ok() )
+  {
+    // cooldown.arcane_power.up = ready
+    default_->add_action( "arcane_power,if=cooldown.arcane_power.up" );
+  }
+
+  // Core rotation: frostbolt come main cast
   default_->add_action( "frostbolt" );
 
   // Evocation — channel mana recovery when mana is low (0-100 scale)
   default_->add_action( "evocation,if=mana.pct<30" );
-
-  // Arcane talents: add cooldowns when talents are detected
-  // Check via debug_cast<mage_t*> to avoid modifying player_t base class
-  auto m = debug_cast<mage_t*>( p );
-  if ( m && m->buff.talent_presence_of_mind.ok() )
-  {
-    default_->add_action( "presence_of_mind,if=!buff.presence_of_mind.up" );
-  }
-  if ( m && m->buff.talent_arcane_power.ok() )
-  {
-    default_->add_action( "arcane_power,if=!buff.arcane_power.up" );
-  }
 }
 }  // namespace mage_apl

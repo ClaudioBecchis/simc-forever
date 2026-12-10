@@ -8,6 +8,7 @@
 
 #include "class_modules/sc_mage.hpp"
 #include "class_modules/apl/mage.hpp"
+#include "sim/cooldown.hpp"
 
 namespace {
 
@@ -329,17 +330,14 @@ struct arcane_brilliance_t : public mage_spell_t
 
 // ---------------------------------------------------------------------------
 // Presence of Mind — cooldown: prossimo incantesimo istantaneo
-// Spell 12043 non in DBC → gestione manuale
-// Cooldown 90s, duration 0 (consumato all'attivazione)
+// Spell 12043: aura "Spell Cast Time -100%", cooldown 180s, Cooldown On Event
 // ---------------------------------------------------------------------------
 struct presence_of_mind_t : public mage_spell_t
 {
   presence_of_mind_t( mage_t* player, util::string_view options_str ) :
-    mage_spell_t( "presence_of_mind", player, spell_data_t::nil() )
+    mage_spell_t( "presence_of_mind", player, player->find_spell( 12043 ) )
   {
     parse_options( options_str );
-    // Cooldown gestito manualmente
-    data().is_level( player->true_level );  // verifica livello
     harmful = false;
   }
 
@@ -354,10 +352,15 @@ struct presence_of_mind_t : public mage_spell_t
 
   void execute() override
   {
-    // Attiva il buff Presence of Mind: il prossimo spell sarà istantaneo
     auto p = static_cast<mage_t*>( this->player );
-    if ( p->buff.presence_of_mind )
-      p->buff.presence_of_mind->trigger();
+
+    // Cooldown: se non è pronto (up=ready, !up=in cooldown), esci
+    auto cd = p->get_cooldown( "presence_of_mind" );
+    if ( cd && !cd->up() )
+      return;  // cooldown ancora attivo, non lanciare
+
+    // Lo spell 12043 gestisce buff e cooldown automaticamente
+    spell_t::execute();
   }
 
   double cost_pct_multiplier() const override
@@ -368,9 +371,9 @@ struct presence_of_mind_t : public mage_spell_t
 };
 
 // ---------------------------------------------------------------------------
-// Arcane Power — cooldown: +30% danno, +30% mana cost per 15s
-// Spell 12042 non in DBC → gestione manuale
-// Cooldown 90s, buff duration 15s
+// Arcane Power — cooldown: +30% danno, +30% mana cost per durata buff
+// Spell 12042 non in DBC → gestione manuale buff+cooldown
+// Cooldown 180s, buff duration 180s (gestito da create_buffs)
 // ---------------------------------------------------------------------------
 struct arcane_power_action_t : public mage_spell_t
 {
@@ -383,17 +386,31 @@ struct arcane_power_action_t : public mage_spell_t
 
   void execute() override
   {
-    spell_t::execute();
-    // Attiva Arcane Power buff (15s)
     auto p = static_cast<mage_t*>( this->player );
+
+    // Se il cooldown non è pronto, esci
+    auto cd = p->get_cooldown( "arcane_power" );
+    if ( cd && !cd->up() )
+      return;  // cooldown ancora attivo
+
+    // Se il buff è già attivo, non rilanciare
+    if ( p->buff.arcane_power && p->buff.arcane_power->up() )
+      return;
+
+    // Attiva Arcane Power buff (180s)
+    spell_t::execute();
     if ( p->buff.arcane_power )
       p->buff.arcane_power->trigger();
+
+    if ( cd )
+      cd->start( timespan_t::from_seconds( 180 ) );
   }
 };
 
 // ---------------------------------------------------------------------------
 // Spell magico — incantesimo con danno e costo gestiti manualmente
-// Usato per Presence of Mind e Arcane Power (non in DBC)
+// Usato per Arcane Power (12042 non in DBC).
+// Presence of Mind (12043) usa il vero spell data.
 // ---------------------------------------------------------------------------
 struct arcane_spell_t : public mage_spell_t
 {
@@ -706,17 +723,20 @@ void mage_t::create_buffs()
   // Clearcasting buff — spell 12536 (15s, -100% mana cost)
   buff.clearcasting = make_buff( this, "clearcasting", find_spell( 12536 ) );
 
-  // Presence of Mind buff — duration 0 (consumato al lancio)
-  // Spell 12043 non in DBC, usare &spell_data_t::nil()
-  buff.presence_of_mind = make_buff( this, "presence_of_mind", spell_data_t::nil() );
-  // Durata: 0 = consumato immediatamente dopo il lancio (OnCastComplete)
+  // Presence of Mind buff — spell 12043: aura "Spell Cast Time -100%" (infinita)
+  // Il cooldown (180s) è gestito dallo spell data e dal check in execute()
+  buff.presence_of_mind = make_buff( this, "presence_of_mind", find_spell( 12043 ) );
+  // Disabilita il cooldown interno del buff: il cooldown è gestito dall'action
+  buff.presence_of_mind->cooldown->duration = timespan_t::zero();
 
-  // Arcane Power buff — 15s duration, +30% damage, +30% mana cost
-  // Spell 12042 non in DBC
+  // Arcane Power buff — 180s duration (match cooldown per APL condition)
+  // Spell 12042 non in DBC, duration impostata manualmente
   buff.arcane_power = make_buff( this, "arcane_power", spell_data_t::nil() );
-  // Durata: 15s
+  // Durata: 180s — match cooldown dell'azione
+  // Disabilita il cooldown interno del buff: il cooldown è gestito dall'action
+  buff.arcane_power->cooldown->duration = timespan_t::zero();
   if ( buff.arcane_power )
-    buff.arcane_power->set_duration( timespan_t::from_seconds( 15 ) );
+    buff.arcane_power->set_duration( timespan_t::from_seconds( 180 ) );
 }
 
 void mage_t::init_special_effects()
