@@ -372,13 +372,12 @@ struct presence_of_mind_t : public mage_spell_t
 
 // ---------------------------------------------------------------------------
 // Arcane Power — cooldown: +30% danno, +30% mana cost per durata buff
-// Spell 12042 non in DBC → gestione manuale buff+cooldown
-// Cooldown 180s, buff duration 180s (gestito da create_buffs)
+// Spell 12042: Duration 15s, Cooldown 180s, +30% damage, +30% mana cost
 // ---------------------------------------------------------------------------
 struct arcane_power_action_t : public mage_spell_t
 {
   arcane_power_action_t( mage_t* player, util::string_view options_str ) :
-    mage_spell_t( "arcane_power", player, spell_data_t::nil() )
+    mage_spell_t( "arcane_power", player, player->find_spell( 12042 ) )
   {
     parse_options( options_str );
     harmful = false;
@@ -388,29 +387,19 @@ struct arcane_power_action_t : public mage_spell_t
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Se il cooldown non è pronto, esci
-    auto cd = p->get_cooldown( "arcane_power" );
-    if ( cd && !cd->up() )
-      return;  // cooldown ancora attivo
-
     // Se il buff è già attivo, non rilanciare
     if ( p->buff.arcane_power && p->buff.arcane_power->up() )
       return;
 
-    // Attiva Arcane Power buff (180s)
+    // spell_t::execute() applica buff (15s) + avvia cooldown (180s) dallo spell data
     spell_t::execute();
-    if ( p->buff.arcane_power )
-      p->buff.arcane_power->trigger();
-
-    if ( cd )
-      cd->start( timespan_t::from_seconds( 180 ) );
   }
 };
 
 // ---------------------------------------------------------------------------
 // Spell magico — incantesimo con danno e costo gestiti manualmente
-// Usato per Arcane Power (12042 non in DBC).
-// Presence of Mind (12043) usa il vero spell data.
+// Presence of Mind (12043) usa il vero spell data per il buff.
+// Arcane Power (12042) usa il vero spell data per buff+cooldown.
 // ---------------------------------------------------------------------------
 struct arcane_spell_t : public mage_spell_t
 {
@@ -686,12 +675,8 @@ void mage_t::init_spells()
 
   // Talenti rilevati con successo
 
-  // Presence of Mind cooldown: 90s
-  cooldown_presence_of_mind = get_cooldown( "presence_of_mind" );
-  cooldown_presence_of_mind->adjust( timespan_t::from_seconds( 90 ) );
-  // Arcane Power cooldown: 180s, duration 15s, +30% damage, +30% mana cost
-  cooldown_arcane_power = get_cooldown( "arcane_power" );
-  cooldown_arcane_power->adjust( timespan_t::from_seconds( 180 ) );
+  // Arcane Power cooldown: 180s, duration 15s (gestiti da spell 12042)
+  // Presence of Mind cooldown: 180s (gestito da spell 12043)
 
   // Arcane Instability — passive: +3%/6%/9% damage, +3%/6%/9% crit
   // Spell 15058 non in DBC, ma il talento è rilevato da find_talent_spell
@@ -724,19 +709,12 @@ void mage_t::create_buffs()
   buff.clearcasting = make_buff( this, "clearcasting", find_spell( 12536 ) );
 
   // Presence of Mind buff — spell 12043: aura "Spell Cast Time -100%" (infinita)
-  // Il cooldown (180s) è gestito dallo spell data e dal check in execute()
+  // Il cooldown (180s) è gestito dallo spell data
   buff.presence_of_mind = make_buff( this, "presence_of_mind", find_spell( 12043 ) );
-  // Disabilita il cooldown interno del buff: il cooldown è gestito dall'action
-  buff.presence_of_mind->cooldown->duration = timespan_t::zero();
 
-  // Arcane Power buff — 180s duration (match cooldown per APL condition)
-  // Spell 12042 non in DBC, duration impostata manualmente
-  buff.arcane_power = make_buff( this, "arcane_power", spell_data_t::nil() );
-  // Durata: 180s — match cooldown dell'azione
-  // Disabilita il cooldown interno del buff: il cooldown è gestito dall'action
-  buff.arcane_power->cooldown->duration = timespan_t::zero();
-  if ( buff.arcane_power )
-    buff.arcane_power->set_duration( timespan_t::from_seconds( 180 ) );
+  // Arcane Power buff — gestito da spell 12042 (duration 15s, cooldown 180s)
+  // make_buff crea il buff per riferimento; spell_t::execute() lo attiva
+  buff.arcane_power = make_buff( this, "arcane_power", find_spell( 12042 ) );
 }
 
 void mage_t::init_special_effects()

@@ -50,8 +50,5 @@ struct mage_t final : public player_t
     buff_t* arcane_power = nullptr;
   } buff;
 
-  cooldown_t* cooldown_presence_of_mind = nullptr;
-  cooldown_t* cooldown_arcane_power = nullptr;
-
   void proc_clearcasting();
 };
