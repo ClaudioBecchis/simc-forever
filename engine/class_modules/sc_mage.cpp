@@ -34,6 +34,19 @@ struct mage_t final : public player_t
     spell_ranks_t fireball;
     spell_ranks_t frostbolt;
     spell_ranks_t scorch;
+    spell_ranks_t fire_blast;
+    spell_ranks_t frost_nova;
+    spell_ranks_t cone_of_cold;
+    spell_ranks_t blast_wave;
+    spell_ranks_t arcane_explosion;
+    spell_ranks_t flamestrike;
+    spell_ranks_t blizzard;
+    spell_ranks_t arcane_missiles;
+    spell_ranks_t frostfire_bolt;
+    spell_ranks_t arcane_blast;
+    spell_ranks_t arcane_wrath;
+    spell_ranks_t pyroblast;
+    spell_ranks_t ice_lance;
   } rank;
 };
 
@@ -111,6 +124,189 @@ struct scorch_t : public mage_spell_t
   }
 };
 
+// ---------------------------------------------------------------------------
+// Fire Blast — istantaneo, fire damage, 8s cooldown
+// ---------------------------------------------------------------------------
+struct fire_blast_t : public mage_spell_t
+{
+  fire_blast_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "fire_blast", player, player->rank.fire_blast.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Frost Nova — istantaneo, AoE around caster (aoe=-1), frost damage
+// ---------------------------------------------------------------------------
+struct frost_nova_t : public mage_spell_t
+{
+  frost_nova_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "frost_nova", player, player->rank.frost_nova.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    aoe = -1;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Cone of Cold — istantaneo, cone AoE, frost damage
+// ---------------------------------------------------------------------------
+struct cone_of_cold_t : public mage_spell_t
+{
+  cone_of_cold_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "cone_of_cold", player, player->rank.cone_of_cold.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    aoe = 5;  // cone-like radius
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Blast Wave — istantaneo, AoE intorno al mago, fire damage
+// ---------------------------------------------------------------------------
+struct blast_wave_t : public mage_spell_t
+{
+  blast_wave_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "blast_wave", player, player->rank.blast_wave.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    aoe = -1;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Arcane Explosion — istantaneo, AoE around caster (aoe=-1), arcane damage
+// ---------------------------------------------------------------------------
+struct arcane_explosion_t : public mage_spell_t
+{
+  arcane_explosion_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "arcane_explosion", player, player->rank.arcane_explosion.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    aoe = -1;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Flamestrike — cast, fire damage, 3.5s cast time, DoT effect
+// ---------------------------------------------------------------------------
+struct flamestrike_t : public mage_spell_t
+{
+  flamestrike_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "flamestrike", player, player->rank.flamestrike.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Blizzard — canalizzato, AoE around caster
+// ---------------------------------------------------------------------------
+struct blizzard_tick_t : public mage_spell_t
+{
+  blizzard_tick_t( mage_t* player ) :
+    mage_spell_t( "blizzard_tick", player, player->rank.blizzard.find_rank()->debuff() )
+  {
+    background = dual = true;
+    aoe = -1;
+  }
+};
+
+struct blizzard_t : public mage_spell_t
+{
+  blizzard_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "blizzard", player, player->rank.blizzard.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    channeled   = true;
+    tick_action = new blizzard_tick_t( player );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Arcane Missiles — canalizzato, single target
+// ---------------------------------------------------------------------------
+struct arcane_missiles_tick_t : public mage_spell_t
+{
+  arcane_missiles_tick_t( mage_t* player ) :
+    mage_spell_t( "arcane_missiles_tick", player, player->rank.arcane_missiles.find_rank()->debuff() )
+  {
+    background = dual = true;
+  }
+};
+
+struct arcane_missiles_t : public mage_spell_t
+{
+  arcane_missiles_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "arcane_missiles", player, player->rank.arcane_missiles.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    channeled   = true;
+    tick_action = new arcane_missiles_tick_t( player );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Frostfire Bolt — cast, frostfire damage
+// ---------------------------------------------------------------------------
+struct frostfire_bolt_t : public mage_spell_t
+{
+  frostfire_bolt_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "frostfire_bolt", player, player->rank.frostfire_bolt.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Arcane Blast — istantaneo, arcane damage, 8s cooldown (talent-granted)
+// ---------------------------------------------------------------------------
+struct arcane_blast_t : public mage_spell_t
+{
+  arcane_blast_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "arcane_blast", player, player->rank.arcane_blast.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Arcane Wrath — cast, arcane damage, 6s cooldown
+// ---------------------------------------------------------------------------
+struct arcane_wrath_t : public mage_spell_t
+{
+  arcane_wrath_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "arcane_wrath", player, player->rank.arcane_wrath.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Pyroblast — cast, fire damage
+// ---------------------------------------------------------------------------
+struct pyroblast_t : public mage_spell_t
+{
+  pyroblast_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "pyroblast", player, player->rank.pyroblast.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Ice Lance — istantaneo, frost damage
+// ---------------------------------------------------------------------------
+struct ice_lance_t : public mage_spell_t
+{
+  ice_lance_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "ice_lance", player, player->rank.ice_lance.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
 }  // unnamed namespace
 
 // ==========================================================================
@@ -174,6 +370,135 @@ void mage_t::init_spells()
     spell_container_t().set_spell(10207 ),   // 58 - rank 7
   };
 
+  // Fire Blast: grade 1 (lv6) to grade 7 (lv54) — da RIFERIMENTO-incantesimi-mago.md
+  rank.fire_blast = { this,
+    spell_container_t().set_spell(  2136 ),  // 6  - rank 1
+    spell_container_t().set_spell(  2137 ),  // 14 - rank 2
+    spell_container_t().set_spell(  2138 ),  // 22 - rank 3
+    spell_container_t().set_spell(  8412 ),  // 30 - rank 4
+    spell_container_t().set_spell(  8413 ),  // 38 - rank 5
+    spell_container_t().set_spell( 10197 ),  // 46 - rank 6
+    spell_container_t().set_spell( 10199 ),  // 54 - rank 7
+  };
+
+  // Frost Nova: grade 1 (lv10) to grade 4 (lv54)
+  rank.frost_nova = { this,
+    spell_container_t().set_spell(  122 ),   // 10 - rank 1
+    spell_container_t().set_spell(  865 ),   // 26 - rank 2
+    spell_container_t().set_spell( 6131 ),   // 40 - rank 3
+    spell_container_t().set_spell(10230 ),   // 54 - rank 4
+  };
+
+  // Cone of Cold: grade 1 (lv26) to grade 5 (lv58)
+  rank.cone_of_cold = { this,
+    spell_container_t().set_spell(  120 ),   // 26 - rank 1
+    spell_container_t().set_spell( 8492 ),   // 34 - rank 2
+    spell_container_t().set_spell(10159 ),   // 42 - rank 3
+    spell_container_t().set_spell(10160 ),   // 50 - rank 4
+    spell_container_t().set_spell(10161 ),   // 58 - rank 5
+  };
+
+  // Blast Wave: grade 1 (lv30) to grade 5 (lv60) — talento
+  rank.blast_wave = { this,
+    spell_container_t().set_spell( 11113 ),  // 30 - rank 1
+    spell_container_t().set_spell( 13018 ),  // 36 - rank 2
+    spell_container_t().set_spell( 13019 ),  // 44 - rank 3
+    spell_container_t().set_spell( 13020 ),  // 52 - rank 4
+    spell_container_t().set_spell( 13021 ),  // 60 - rank 5
+  };
+
+  // Arcane Explosion: grade 1 (lv14) to grade 6 (lv54)
+  rank.arcane_explosion = { this,
+    spell_container_t().set_spell(  1449 ),  // 14 - rank 1
+    spell_container_t().set_spell(  8437 ),  // 22 - rank 2
+    spell_container_t().set_spell(  8438 ),  // 30 - rank 3
+    spell_container_t().set_spell(  8439 ),  // 38 - rank 4
+    spell_container_t().set_spell( 10201 ),  // 46 - rank 5
+    spell_container_t().set_spell( 10202 ),  // 54 - rank 6
+  };
+
+  // Flamestrike: grade 1 (lv16) to grade 6 (lv56)
+  // Ogni grado ha DUE id: spell (cast) + debuff (DoT tick)
+  rank.flamestrike = { this,
+    spell_container_t().set_spell(  2120 ).set_debuff(1279983),  // 16 - rank 1
+    spell_container_t().set_spell(  2121 ).set_debuff(1279985),  // 24 - rank 2
+    spell_container_t().set_spell(  8422 ).set_debuff(1279987),  // 32 - rank 3
+    spell_container_t().set_spell(  8423 ).set_debuff(1279988),  // 40 - rank 4
+    spell_container_t().set_spell( 10215 ).set_debuff(1279989),  // 48 - rank 5
+    spell_container_t().set_spell( 10216 ).set_debuff(1279990),  // 56 - rank 6
+  };
+
+  // Blizzard: grade 1 (lv20) to grade 6 (lv60)
+  // Ogni grado ha DUE id: spell (channel) + debuff (tick)
+  rank.blizzard = { this,
+    spell_container_t().set_spell(    10 ).set_debuff(1279976),  // 20 - rank 1
+    spell_container_t().set_spell(  6141 ).set_debuff(1279977),  // 28 - rank 2
+    spell_container_t().set_spell(  8427 ).set_debuff(1279978),  // 36 - rank 3
+    spell_container_t().set_spell( 10185 ).set_debuff(1279979),  // 44 - rank 4
+    spell_container_t().set_spell( 10186 ).set_debuff(1279980),  // 52 - rank 5
+    spell_container_t().set_spell( 10187 ).set_debuff(1279949),  // 60 - rank 6
+  };
+
+  // Arcane Missiles: grade 1 (lv8) to grade 8 (lv56)
+  // Ogni grado ha DUE id: spell (channel) + debuff (tick)
+  // grade 1 tick = 7268 (Arcane Missile, il missile singolo)
+  rank.arcane_missiles = { this,
+    spell_container_t().set_spell(  5143 ).set_debuff( 7268 ),  // 8  - rank 1
+    spell_container_t().set_spell(  5144 ).set_debuff( 7269 ),  // 16 - rank 2
+    spell_container_t().set_spell(  5145 ).set_debuff( 7270 ),  // 24 - rank 3
+    spell_container_t().set_spell(  8416 ).set_debuff( 8419 ),  // 32 - rank 4
+    spell_container_t().set_spell(  8417 ).set_debuff( 8418 ),  // 40 - rank 5
+    spell_container_t().set_spell( 10211 ).set_debuff(10273 ),  // 48 - rank 6
+    spell_container_t().set_spell( 10212 ).set_debuff(10274 ),  // 56 - rank 7
+    spell_container_t().set_spell( 25345 ).set_debuff(25346 ),  // 56 - rank 8
+  };
+
+  // Frostfire Bolt: grade 1 (lv40) to grade 3 (lv60)
+  rank.frostfire_bolt = { this,
+    spell_container_t().set_spell( 401502 ),   // 40 - rank 1
+    spell_container_t().set_spell(1237312 ),   // 50 - rank 2
+    spell_container_t().set_spell(1237313 ),   // 60 - rank 3
+  };
+
+  // Arcane Blast: talent-grant (lv20+) — la base (18091, lv35) non ha Class=Mage
+  rank.arcane_blast = { this,
+    spell_container_t().set_spell( 400574 ),  // 20 - rank 1 (talent)
+    spell_container_t().set_spell(1239696 ),  // 30 - rank 2
+    spell_container_t().set_spell(1239697 ),  // 40 - rank 3
+    spell_container_t().set_spell(1239699 ),  // 50 - rank 4
+    spell_container_t().set_spell(1239700 ),  // 60 - rank 5
+  };
+
+  // Arcane Wrath: grade 1 (lv25) to grade 4 (lv60) — talento
+  rank.arcane_wrath = { this,
+    spell_container_t().set_spell(1326079 ),  // 25 - rank 1
+    spell_container_t().set_spell(1326080 ),  // 36 - rank 2
+    spell_container_t().set_spell(1326081 ),  // 48 - rank 3
+    spell_container_t().set_spell(1326082 ),  // 60 - rank 4
+  };
+
+  // Pyroblast: grade 1 (lv20) to grade 8 (lv60) — futuro
+  rank.pyroblast = { this,
+    spell_container_t().set_spell( 11366 ),  // 20 - rank 1
+    spell_container_t().set_spell( 12505 ),  // 24 - rank 2
+    spell_container_t().set_spell( 12522 ),  // 30 - rank 3
+    spell_container_t().set_spell( 12523 ),  // 36 - rank 4
+    spell_container_t().set_spell( 12524 ),  // 42 - rank 5
+    spell_container_t().set_spell( 12525 ),  // 48 - rank 6
+    spell_container_t().set_spell( 12526 ),  // 54 - rank 7
+    spell_container_t().set_spell( 18809 ),  // 60 - rank 8
+  };
+
+  // Ice Lance: grade 1 (lv20) to grade 6 (lv56) — futuro
+  rank.ice_lance = { this,
+    spell_container_t().set_spell(1312002 ),  // 20 - rank 1
+    spell_container_t().set_spell( 400640 ),  // 28 - rank 2
+    spell_container_t().set_spell(1240044 ),  // 34 - rank 3
+    spell_container_t().set_spell(1240045 ),  // 42 - rank 4
+    spell_container_t().set_spell(1240046 ),  // 48 - rank 5
+    spell_container_t().set_spell(1240047 ),  // 56 - rank 6
+  };
+
   parse_all_class_passives();
   parse_all_passive_talents();
 }
@@ -200,6 +525,33 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
     return new frostbolt_t( this, options_str );
   if ( name == "scorch" )
     return new scorch_t( this, options_str );
+
+  if ( name == "fire_blast" )
+    return new fire_blast_t( this, options_str );
+  if ( name == "frost_nova" )
+    return new frost_nova_t( this, options_str );
+  if ( name == "cone_of_cold" )
+    return new cone_of_cold_t( this, options_str );
+  if ( name == "blast_wave" )
+    return new blast_wave_t( this, options_str );
+  if ( name == "arcane_explosion" )
+    return new arcane_explosion_t( this, options_str );
+  if ( name == "flamestrike" )
+    return new flamestrike_t( this, options_str );
+  if ( name == "blizzard" )
+    return new blizzard_t( this, options_str );
+  if ( name == "arcane_missiles" )
+    return new arcane_missiles_t( this, options_str );
+  if ( name == "frostfire_bolt" )
+    return new frostfire_bolt_t( this, options_str );
+  if ( name == "arcane_blast" )
+    return new arcane_blast_t( this, options_str );
+  if ( name == "arcane_wrath" )
+    return new arcane_wrath_t( this, options_str );
+  if ( name == "pyroblast" )
+    return new pyroblast_t( this, options_str );
+  if ( name == "ice_lance" )
+    return new ice_lance_t( this, options_str );
 
   return player_t::create_action( name, options_str );
 }
