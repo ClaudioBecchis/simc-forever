@@ -1078,18 +1078,161 @@ void mage_t::init_special_effects()
 {
   player_t::init_special_effects();
 
+  using trigger_type = dbc_proc_callback_t::trigger_fn_type;
+
+  // ---------------------------------------------------------------------------
+  // Heating Up — fire crit → consecutive_fire_crits++ → at 2: Hot Streak
+  // ---------------------------------------------------------------------------
+  if ( buff.talent_heating_up.ok() )
+  {
+    auto* driver = new special_effect_t( this );
+    driver->name_str     = buff.talent_heating_up->name_cstr();
+    driver->spell_id     = buff.talent_heating_up->id();
+    driver->proc_chance_ = 1.0;
+    special_effects.push_back( driver );
+
+    callbacks.register_callback_trigger_function(
+      driver->spell_id, trigger_type::CONDITION,
+      []( auto, auto, auto, const action_state_t* s, auto ) {
+        return dbc::is_school( s->action->get_school(), SCHOOL_FIRE ) && s->result == RESULT_CRIT;
+      } );
+
+    callbacks.register_callback_execute_function(
+      driver->spell_id, [ this ]( auto, auto, auto, auto ) { proc_heating_up(); } );
+
+    new dbc_proc_callback_t( this, *driver );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Master of Elements — fire/frost crit → mana refund
+  // ---------------------------------------------------------------------------
+  if ( buff.talent_master_of_elements.ok() )
+  {
+    auto* driver = new special_effect_t( this );
+    driver->name_str     = buff.talent_master_of_elements->name_cstr();
+    driver->spell_id     = buff.talent_master_of_elements->id();
+    driver->proc_chance_ = 1.0;
+    special_effects.push_back( driver );
+
+    callbacks.register_callback_trigger_function(
+      driver->spell_id, trigger_type::CONDITION,
+      []( auto, auto, auto, const action_state_t* s, auto ) {
+        return ( dbc::is_school( s->action->get_school(), SCHOOL_FIRE ) ||
+                 dbc::is_school( s->action->get_school(), SCHOOL_FROST ) ) &&
+               s->result == RESULT_CRIT;
+      } );
+
+    callbacks.register_callback_execute_function(
+      driver->spell_id,
+      [ this ]( auto, auto, auto, const action_state_t* s ) {
+        proc_master_of_elements( s->action->last_resource_cost );
+      } );
+
+    new dbc_proc_callback_t( this, *driver );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fingers of Frost — frost hit → apply buff (2 charges, instant frostbolt)
+  // ---------------------------------------------------------------------------
+  if ( buff.talent_fingers_of_frost.ok() )
+  {
+    auto* driver = new special_effect_t( this );
+    driver->name_str     = buff.talent_fingers_of_frost->name_cstr();
+    driver->spell_id     = buff.talent_fingers_of_frost->id();
+    driver->proc_chance_ = 1.0;
+    special_effects.push_back( driver );
+
+    callbacks.register_callback_trigger_function(
+      driver->spell_id, trigger_type::CONDITION,
+      []( auto, auto, auto, const action_state_t* s, auto ) {
+        return dbc::is_school( s->action->get_school(), SCHOOL_FROST ) && s->result == RESULT_HIT;
+      } );
+
+    callbacks.register_callback_execute_function(
+      driver->spell_id, [ this ]( auto, auto, auto, auto ) { trigger_fingers_of_frost(); } );
+
+    new dbc_proc_callback_t( this, *driver );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Winter's Chill — frost hit → set frozen_target = true
+  // ---------------------------------------------------------------------------
+  if ( buff.talent_winters_chill.ok() )
+  {
+    auto* driver = new special_effect_t( this );
+    driver->name_str     = buff.talent_winters_chill->name_cstr();
+    driver->spell_id     = buff.talent_winters_chill->id();
+    driver->proc_chance_ = 1.0;
+    special_effects.push_back( driver );
+
+    callbacks.register_callback_trigger_function(
+      driver->spell_id, trigger_type::CONDITION,
+      []( auto, auto, auto, const action_state_t* s, auto ) {
+        return dbc::is_school( s->action->get_school(), SCHOOL_FROST ) && s->result == RESULT_HIT;
+      } );
+
+    callbacks.register_callback_execute_function(
+      driver->spell_id, [ this ]( auto, auto, auto, auto ) {
+        frozen_target = true;
+      } );
+
+    new dbc_proc_callback_t( this, *driver );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Improved Scorch — scorch hit → apply Fire Vulnerability debuff
+  // ---------------------------------------------------------------------------
+  if ( buff.talent_improved_scorch.ok() )
+  {
+    auto* driver = new special_effect_t( this );
+    driver->name_str     = buff.talent_improved_scorch->name_cstr();
+    driver->spell_id     = buff.talent_improved_scorch->id();
+    driver->proc_chance_ = 1.0;
+    special_effects.push_back( driver );
+
+    callbacks.register_callback_trigger_function(
+      driver->spell_id, trigger_type::CONDITION,
+      []( auto, auto, auto, const action_state_t* s, auto ) {
+        return dbc::is_school( s->action->get_school(), SCHOOL_FIRE ) && s->result == RESULT_HIT;
+      } );
+
+    callbacks.register_callback_execute_function(
+      driver->spell_id,
+      [ this ]( auto, auto, player_t* t, auto ) { proc_improved_scorch( t ); } );
+
+    new dbc_proc_callback_t( this, *driver );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Frostbite root (talent Ice Shock) — frost hit → freeze chance
+  // Not modelled: bosses immune to freeze
+  // ---------------------------------------------------------------------------
+  if ( buff.talent_ice_shock.ok() )
+  {
+    auto* driver = new special_effect_t( this );
+    driver->name_str     = buff.talent_ice_shock->name_cstr();
+    driver->spell_id     = buff.talent_ice_shock->id();
+    driver->proc_chance_ = 1.0;
+    special_effects.push_back( driver );
+
+    callbacks.register_callback_trigger_function(
+      driver->spell_id, trigger_type::CONDITION,
+      []( auto, auto, auto, const action_state_t* s, auto ) {
+        return dbc::is_school( s->action->get_school(), SCHOOL_FROST ) && s->result == RESULT_HIT;
+      } );
+
+    callbacks.register_callback_execute_function(
+      driver->spell_id, [ this ]( auto, auto, player_t* t, auto ) { proc_frostbite( t ); } );
+
+    new dbc_proc_callback_t( this, *driver );
+  }
+
   // Arcane Concentation proc driver: after any damage spell, 2%/rank chance to trigger Clearcasting.
   // Full talent (5 ranks): 10/20/30/40/50%. Handled by proc_clearcasting() called from
   // fireball_t::execute(), frostbolt_t::execute(), scorch_t::execute().
 
-  // Heating Up driver: fire crit → consecutive_fire_crits++ → at 2: Hot Streak
-  // Master of Elements driver: fire/frost crit → mana refund (handled in proc_master_of_elements)
-  // Fingers of Frost driver: frost hit → apply buff (handled in trigger_fingers_of_frost)
-  // Winter's Chill driver: frost hit → apply debuff (handled in proc_frostbite)
-  // Combustion crit counter: fire crit during buff → if 3 crits: deactivate
   // Shatter: +crit vs Frozen targets (handled in execute() of individual spells)
-  // Improved Scorch: scorch hit → Fire Vulnerability debuff (handled in proc_improved_scorch)
-  // Frostbite: chill hit → Freeze chance (15%/rank, not modelled for boss immunity)
+  // Combustion: cooldown activation, +crit, consumed by Pyroblast (handled in combustion_t)
 
   // TODO: Ingame test needed -- Heating Up driver on Frostfire Bolt (counts for Fire crit?)
 }
