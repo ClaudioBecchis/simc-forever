@@ -5,6 +5,7 @@
 
 #include "simulationcraft.hpp"
 #include "action/parse_effects.hpp"
+#include "action/dbc_proc_callback.hpp"
 
 #include "class_modules/apl/mage.hpp"
 #include "sim/cooldown.hpp"
@@ -265,7 +266,7 @@ struct arcane_wrath_t : public mage_spell_t
 };
 
 // ---------------------------------------------------------------------------
-// Pyroblast — cast, fire damage
+// Pyroblast — cast lungo, fire damage, talento 11366
 // ---------------------------------------------------------------------------
 struct pyroblast_t : public mage_spell_t
 {
@@ -273,6 +274,48 @@ struct pyroblast_t : public mage_spell_t
     mage_spell_t( "pyroblast", player, player->rank.pyroblast.find_rank()->spell() )
   {
     parse_options( options_str );
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    // Hot Streak: consuma per rendere Pyroblast istantaneo
+    if ( p->buff.hot_streak && p->buff.hot_streak->up() )
+      p->buff.hot_streak->expire();
+
+    spell_t::execute();
+    p->proc_clearcasting();
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Combustion — talento 11129, cooldown 180s
+// Aumenta il critico dei Fire spell del 10% per ogni Fire spell hit.
+// Si consuma dopo 3 Fire crits (non DoT).
+// ---------------------------------------------------------------------------
+struct combustion_t : public mage_spell_t
+{
+  combustion_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "combustion", player, player->find_spell( 11129 ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    // Se il buff è già attivo, non rilanciare
+    if ( p->buff.combustion && p->buff.combustion->up() )
+      return;
+
+    // Resetta contatore critici all'attivazione
+    p->buff.combustion_crit_count = 0;
+
+    // spell_t::execute() applica buff (15s, max 3 stacks) + avvia cooldown (180s)
+    spell_t::execute();
   }
 };
 
@@ -677,6 +720,22 @@ void mage_t::init_spells()
   buff.talent_presence_of_mind = find_talent_spell( talent_tree::CLASS, 12043 );
   buff.talent_arcane_blast = find_talent_spell( talent_tree::CLASS, 400574 );
 
+  // Rileva talenti Fuoco
+  buff.talent_combustion = find_talent_spell( talent_tree::CLASS, 11129 );
+  buff.talent_heating_up = find_talent_spell( talent_tree::CLASS, 400624 );
+  buff.talent_pyroblast = find_talent_spell( talent_tree::CLASS, 11366 );
+  buff.talent_master_of_elements = find_talent_spell( talent_tree::CLASS, 29074 );
+  buff.talent_critical_mass = find_talent_spell( talent_tree::CLASS, 11115 );
+
+  // Rileva talenti Gelo
+  buff.talent_ice_lance = find_talent_spell( talent_tree::CLASS, 1312002 );
+  buff.talent_ice_shards = find_talent_spell( talent_tree::CLASS, 11207 );
+  buff.talent_cold_snaps = find_talent_spell( talent_tree::CLASS, 12472 );
+  buff.talent_ice_barrier = find_talent_spell( talent_tree::CLASS, 11426 );
+  buff.talent_fingers_of_frost = find_talent_spell( talent_tree::CLASS, 400647 );
+  buff.talent_winters_chill = find_talent_spell( talent_tree::CLASS, 11180 );
+  buff.talent_shatter = find_talent_spell( talent_tree::CLASS, 11170 );
+
   // Talenti rilevati con successo
 
   // Arcane Power cooldown: 180s, duration 15s (gestiti da spell 12042)
@@ -717,8 +776,19 @@ void mage_t::create_buffs()
   buff.presence_of_mind = make_buff( this, "presence_of_mind", find_spell( 12043 ) );
 
   // Arcane Power buff — gestito da spell 12042 (duration 15s, cooldown 180s)
-  // make_buff crea il buff per riferimento; spell_t::execute() lo attiva
   buff.arcane_power = make_buff( this, "arcane_power", find_spell( 12042 ) );
+
+  // Combustion buff — spell 11129 (15s, max 3 stacks, +10% crit/fire hit/rank)
+  buff.combustion = make_buff( this, "combustion", find_spell( 11129 ) );
+
+  // Heating Up buff — 2 stack, 20s, genera Hot Streak quando Pyroblast lo consuma
+  buff.heating_up = make_buff( this, "heating_up", find_spell( 400624 ) );
+
+  // Hot Streak buff — rende Pyroblast istantaneo quando consumato
+  buff.hot_streak = make_buff( this, "hot_streak", find_spell( 48108 ) );
+
+  // Fingers of Frost buff — 2 cariche, rende Frostbolt istantaneo quando consumato
+  buff.fingers_of_frost = make_buff( this, "fingers_of_frost", find_spell( 400647 ) );
 }
 
 void mage_t::init_special_effects()
@@ -786,8 +856,13 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
     return new arcane_wrath_t( this, options_str );
   if ( name == "pyroblast" )
     return new pyroblast_t( this, options_str );
+  // Ice Lance — talento 1312002
   if ( name == "ice_lance" )
-    return new ice_lance_t( this, options_str );
+  {
+    if ( buff.talent_ice_lance.ok() )
+      return new ice_lance_t( this, options_str );
+    return nullptr;
+  }
 
   if ( name == "evocation" )
     return new evocation_t( this, options_str );
@@ -802,6 +877,10 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
   // Arcane Power — spell 12042, +30% dmg, +30% mana cost, 15s durata, cooldown 180s
   if ( name == "arcane_power" )
     return new arcane_power_action_t( this, options_str );
+
+  // Combustion — talento 11129, cooldown 180s
+  if ( name == "combustion" )
+    return new combustion_t( this, options_str );
 
   return player_t::create_action( name, options_str );
 }

@@ -46,9 +46,28 @@ struct mage_t final : public player_t
     player_talent_t talent_arcane_power;
     player_talent_t talent_presence_of_mind;
     player_talent_t talent_arcane_blast;
+    player_talent_t talent_combustion;
+    player_talent_t talent_heating_up;
+    player_talent_t talent_ice_lance;
+    player_talent_t talent_pyroblast;
+    player_talent_t talent_master_of_elements;
+    player_talent_t talent_cold_snaps;
+    player_talent_t talent_ice_shards;
+    player_talent_t talent_critical_mass;
+    player_talent_t talent_fingers_of_frost;
+    player_talent_t talent_winters_chill;
+    player_talent_t talent_ice_barrier;
+    player_talent_t talent_shatter;
     buff_t* clearcasting = nullptr;
     buff_t* presence_of_mind = nullptr;
     buff_t* arcane_power = nullptr;
+    buff_t* heating_up = nullptr;
+    buff_t* hot_streak = nullptr;
+    buff_t* fingers_of_frost = nullptr;
+    buff_t* combustion = nullptr;
+    int32_t consecutive_fire_crits = 0;  // Heating Up counter
+    int32_t combustion_crit_count = 0;   // crits during Combustion buff
+    timespan_t last_fingers_of_frost_refresh = timespan_t::min();
   } buff;
 
   void proc_clearcasting();
