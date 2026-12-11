@@ -509,9 +509,12 @@ struct ice_lance_t : public mage_spell_t
 
     spell_t::execute();
 
-    // Consume Fingers of Frost charge after using it
+    // Consume Fingers of Frost charge after using it on frozen target
     if ( p->frozen_target && p->buff.fingers_of_frost && p->buff.fingers_of_frost->up() )
-      p->buff.fingers_of_frost->trigger();
+    {
+      p->buff.fingers_of_frost->decrement();
+      p->frozen_target = false;  // Charge consumed, clear frozen flag
+    }
 
     p->proc_clearcasting();
   }
@@ -1346,18 +1349,12 @@ void mage_t::trigger_fingers_of_frost()
  */
 void mage_t::proc_frostbite( player_t* target )
 {
-  // Winter's Chill: applica/debuff stacking
-  if ( buff.talent_winters_chill.ok() && buff.fingers_of_frost )
+  // Winter's Chill: sets frozen_target for Ice Lance/Shatter benefit
+  if ( buff.talent_winters_chill.ok() )
   {
-    // La probabilità di Winter's Chill è gestita dal talent:
-    // 20/40/60/80/100% su frost hit
-    double proc_chance = 0.2 * buff.talent_winters_chill.rank();
-    if ( proc_chance >= 1.0 || sim->rng().roll( proc_chance ) )
-    {
-      // Il debuff Winter's Chill è applicato come buff player_t
-      // In single-target, target non cambia
-      frozen_target = true;  // Segnala che il target è "Frozen" per Ice Lance/Shatter
-    }
+    // La probabilità di Winter's Chill è gestita dal DBC callback
+    // In single-target, target non cambia
+    frozen_target = true;  // Segnala che il target è "Frozen" per Ice Lance/Shatter
   }
 
   // Frostbite: 15%/rank chance di Freeze (non modellato per i boss)

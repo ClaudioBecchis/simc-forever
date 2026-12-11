@@ -47,9 +47,9 @@ void fire_rotation( action_priority_list_t* default_, mage_t* m )
   // Fireball — main cast quando Heating Up non attivo (non Hot Streak)
   default_->add_action( "fireball,if=!buff.heating_up.up" );
 
-  // Fire Blast — usa Heating Up extra stack quando Heating Up è a 1 stack
+  // Fire Blast — usa Heating Up extra stack quando Heating Up attivo
   if ( m->buff.talent_heating_up.ok() )
-    default_->add_action( "fire_blast,if=buff.heating_up.up&buff.heating_up.stacks==1" );
+    default_->add_action( "fire_blast,if=buff.heating_up.up" );
 
   // Scorch — filler quando Hot Streak non attivo (Pyroblast istantaneo lo è)
   default_->add_action( "scorch,if=!buff.hot_streak.up" );

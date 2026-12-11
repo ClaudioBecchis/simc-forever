@@ -58,6 +58,8 @@ struct mage_t final : public player_t
     player_talent_t talent_winters_chill;
     player_talent_t talent_ice_barrier;
     player_talent_t talent_shatter;
+    player_talent_t talent_improved_scorch;
+    player_talent_t talent_ice_shock;
     buff_t* clearcasting = nullptr;
     buff_t* presence_of_mind = nullptr;
     buff_t* arcane_power = nullptr;
@@ -65,10 +67,37 @@ struct mage_t final : public player_t
     buff_t* hot_streak = nullptr;
     buff_t* fingers_of_frost = nullptr;
     buff_t* combustion = nullptr;
+    buff_t* shatter_crit = nullptr;   // Shatter crit bonus buff
+    buff_t* ice_barrier = nullptr;    // Ice Barrier absorb buff
+    buff_t* winter_chill_debuff = nullptr; // Winter's Chill debuff on target
     int32_t consecutive_fire_crits = 0;  // Heating Up counter
     int32_t combustion_crit_count = 0;   // crits during Combustion buff
+    int32_t fingers_of_frost_charges = 0;
     timespan_t last_fingers_of_frost_refresh = timespan_t::min();
   } buff;
 
+  // Tracks whether the current target is Frozen (for Ice Lance +300% damage)
+  // Reset per target; in single-target sims, target doesn't change.
+  bool frozen_target = false;
+
+  // Shatter: +crit vs Frozen targets (computed from talent rank)
+  double shatter_crit_value() const;
+
+  // Improved Scorch: Fire Vulnerability debuff stack count per target
+  // Index: 0 = no debuff array (not taken), otherwise target-specific
+  // For single-target sims, use improved_scorch_stacks()[0]
+  int32_t& improved_scorch_stacks();
+
+  // Frostbite: chance to Freeze targets on Chill effects (15%/rank)
+  double frostbite_freeze_chance() const;
+
   void proc_clearcasting();
+  void proc_heating_up();
+  void proc_master_of_elements( double mana_base );
+  void proc_frostbite( player_t* target );
+  void proc_improved_scorch( player_t* target );
+  void proc_fire_blast_extra_stack();
+  void trigger_fingers_of_frost();
+
+  void apply_frostbite_debuff( player_t* target );
 };
