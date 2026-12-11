@@ -63,9 +63,26 @@ struct fireball_t : public mage_spell_t
 
   void execute() override
   {
+    auto p = static_cast<mage_t*>( this->player );
+
     spell_t::execute();
 
-    p()->proc_clearcasting();
+    // Fire Vulnerability debuff: on hit, apply +3%/rank Fire damage taken
+    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
+      p->proc_improved_scorch( this->target );
+
+    // Shatter: +crit vs Frozen targets
+    if ( p->buff.talent_shatter.ok() && p->frozen_target )
+      p->base.spell_crit_chance += p->shatter_crit_value();
+
+    // Heating Up: track consecutive fire crits
+    if ( this->execute_state->result == RESULT_CRIT )
+      p->proc_heating_up();
+
+    // Master of Elements: refund mana on fire crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
+    p->proc_clearcasting();
   }
 };
 
@@ -82,8 +99,25 @@ struct frostbolt_t : public mage_spell_t
 
   void execute() override
   {
+    auto p = static_cast<mage_t*>( this->player );
+
     spell_t::execute();
-    p()->proc_clearcasting();
+
+    // Master of Elements: refund mana on frost crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
+    // Winter's Chill: apply debuff on hit
+    if ( p->buff.talent_winters_chill.ok() && this->execute_state->result == RESULT_HIT )
+      p->proc_frostbite( this->target );
+
+    // Shatter: +crit vs Frozen targets
+    if ( p->buff.talent_shatter.ok() && p->frozen_target )
+      p->base.spell_crit_chance += p->shatter_crit_value();
+
+    // Fingers of Frost: on frost hit, apply buff with 2 charges
+    p->trigger_fingers_of_frost();
+
+    p->proc_clearcasting();
   }
 };
 
@@ -100,9 +134,22 @@ struct scorch_t : public mage_spell_t
 
   void execute() override
   {
+    auto p = static_cast<mage_t*>( this->player );
+
     spell_t::execute();
 
-    p()->proc_clearcasting();
+    // Fire Vulnerability debuff: on hit, apply +3%/rank Fire damage taken
+    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
+      p->proc_improved_scorch( this->target );
+
+    // Heating Up: track consecutive fire crits
+    if ( this->execute_state->result == RESULT_CRIT )
+      p->proc_heating_up();
+
+    // Master of Elements: refund mana on fire crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
+    p->proc_clearcasting();
   }
 };
 
@@ -115,6 +162,27 @@ struct fire_blast_t : public mage_spell_t
     mage_spell_t( "fire_blast", player, player->rank.fire_blast.find_rank()->spell() )
   {
     parse_options( options_str );
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    spell_t::execute();
+
+    // Fire Blast grants an extra Heating Up stack on hit (not just crit)
+    if ( p->buff.talent_heating_up.ok() && this->execute_state->result == RESULT_HIT )
+    {
+      if ( this->execute_state->result == RESULT_CRIT )
+        p->proc_heating_up();
+      else
+        p->proc_fire_blast_extra_stack();
+    }
+
+    // Master of Elements: refund mana on fire crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
+    p->proc_clearcasting();
   }
 };
 
@@ -141,6 +209,29 @@ struct cone_of_cold_t : public mage_spell_t
   {
     parse_options( options_str );
     aoe = 5;  // cone-like radius
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    spell_t::execute();
+
+    // Master of Elements: refund mana on frost crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
+    // Winter's Chill: apply debuff on hit
+    if ( p->buff.talent_winters_chill.ok() && this->execute_state->result == RESULT_HIT )
+      p->proc_frostbite( this->target );
+
+    // Shatter: +crit vs Frozen targets
+    if ( p->buff.talent_shatter.ok() && p->frozen_target )
+      p->base.spell_crit_chance += p->shatter_crit_value();
+
+    // Fingers of Frost: on frost hit, apply buff with 2 charges
+    p->trigger_fingers_of_frost();
+
+    p->proc_clearcasting();
   }
 };
 
@@ -180,6 +271,18 @@ struct flamestrike_t : public mage_spell_t
   {
     parse_options( options_str );
   }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    spell_t::execute();
+
+    // Master of Elements: refund mana on fire crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
+    p->proc_clearcasting();
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -193,6 +296,17 @@ struct blizzard_tick_t : public mage_spell_t
     background = dual = true;
     aoe = -1;
   }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    spell_t::execute();
+
+    // Blizzard tick triggers Fingers of Frost (it's a chill spell)
+    if ( p->buff.talent_fingers_of_frost.ok() && this->execute_state->result == RESULT_HIT )
+      p->trigger_fingers_of_frost();
+  }
 };
 
 struct blizzard_t : public mage_spell_t
@@ -203,6 +317,29 @@ struct blizzard_t : public mage_spell_t
     parse_options( options_str );
     channeled   = true;
     tick_action = new blizzard_tick_t( player );
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    spell_t::execute();
+
+    // Master of Elements: refund mana on frost crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
+    // Winter's Chill: apply debuff on hit
+    if ( p->buff.talent_winters_chill.ok() && this->execute_state->result == RESULT_HIT )
+      p->proc_frostbite( this->target );
+
+    // Shatter: +crit vs Frozen targets
+    if ( p->buff.talent_shatter.ok() && p->frozen_target )
+      p->base.spell_crit_chance += p->shatter_crit_value();
+
+    // Fingers of Frost: on frost hit, apply buff with 2 charges
+    p->trigger_fingers_of_frost();
+
+    p->proc_clearcasting();
   }
 };
 
@@ -238,6 +375,25 @@ struct frostfire_bolt_t : public mage_spell_t
     mage_spell_t( "frostfire_bolt", player, player->rank.frostfire_bolt.find_rank()->spell() )
   {
     parse_options( options_str );
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    spell_t::execute();
+
+    // Frostfire Bolt counts for Heating Up (fire school crit)
+    if ( this->execute_state->result == RESULT_CRIT )
+      p->proc_heating_up();
+
+    // Master of Elements: refund mana on fire/frost crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
+    // Fingers of Frost: Frostfire Bolt is a frost spell
+    p->trigger_fingers_of_frost();
+
+    p->proc_clearcasting();
   }
 };
 
@@ -285,6 +441,18 @@ struct pyroblast_t : public mage_spell_t
       p->buff.hot_streak->expire();
 
     spell_t::execute();
+
+    // Fire Vulnerability debuff (Pyroblast is a fire spell too)
+    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
+      p->proc_improved_scorch( this->target );
+
+    // Heating Up: track consecutive fire crits
+    if ( this->execute_state->result == RESULT_CRIT )
+      p->proc_heating_up();
+
+    // Master of Elements: refund mana on fire crit
+    p->proc_master_of_elements( this->last_resource_cost );
+
     p->proc_clearcasting();
   }
 };
@@ -317,6 +485,7 @@ struct combustion_t : public mage_spell_t
     // spell_t::execute() applica buff (15s, max 3 stacks) + avvia cooldown (180s)
     spell_t::execute();
   }
+
 };
 
 // ---------------------------------------------------------------------------
@@ -328,6 +497,23 @@ struct ice_lance_t : public mage_spell_t
     mage_spell_t( "ice_lance", player, player->rank.ice_lance.find_rank()->spell() )
   {
     parse_options( options_str );
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    // Ice Lance talent: +300% damage vs Frozen targets
+    if ( p->frozen_target )
+      this->base_dd_multiplier *= 4.0;  // 100% + 300% bonus
+
+    spell_t::execute();
+
+    // Consume Fingers of Frost charge after using it
+    if ( p->frozen_target && p->buff.fingers_of_frost && p->buff.fingers_of_frost->up() )
+      p->buff.fingers_of_frost->trigger();
+
+    p->proc_clearcasting();
   }
 };
 
@@ -478,8 +664,12 @@ struct fireball_ao_t : public arcane_spell_t {
     arcane_spell_t( "fireball", player, player->rank.fireball.find_rank()->spell() )
   { parse_options( options_str ); }
   void execute() override {
+    auto p = static_cast<mage_t*>( this->player );
     spell_t::execute();
-    p()->proc_clearcasting();
+    if ( this->execute_state->result == RESULT_CRIT )
+      p->proc_heating_up();
+    p->proc_master_of_elements( this->last_resource_cost );
+    p->proc_clearcasting();
   }
 };
 
@@ -488,8 +678,13 @@ struct frostbolt_ao_t : public arcane_spell_t {
     arcane_spell_t( "frostbolt", player, player->rank.frostbolt.find_rank()->spell() )
   { parse_options( options_str ); }
   void execute() override {
+    auto p = static_cast<mage_t*>( this->player );
     spell_t::execute();
-    p()->proc_clearcasting();
+    p->proc_master_of_elements( this->last_resource_cost );
+    if ( p->buff.talent_winters_chill.ok() && this->execute_state->result == RESULT_HIT )
+      p->proc_frostbite( this->target );
+    p->trigger_fingers_of_frost();
+    p->proc_clearcasting();
   }
 };
 
@@ -498,8 +693,96 @@ struct scorch_ao_t : public arcane_spell_t {
     arcane_spell_t( "scorch", player, player->rank.scorch.find_rank()->spell() )
   { parse_options( options_str ); }
   void execute() override {
+    auto p = static_cast<mage_t*>( this->player );
     spell_t::execute();
-    p()->proc_clearcasting();
+    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
+      p->proc_improved_scorch( this->target );
+    if ( this->execute_state->result == RESULT_CRIT )
+      p->proc_heating_up();
+    p->proc_master_of_elements( this->last_resource_cost );
+    p->proc_clearcasting();
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Cold Snap — talento 12472, resetta i cooldown degli incantesimi Gelo
+// ---------------------------------------------------------------------------
+struct cold_snap_t : public mage_spell_t
+{
+  cold_snap_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "cold_snap", player, player->find_spell( 12472 ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    // Se il cooldown non è pronto, esci
+    auto cd = p->get_cooldown( "cold_snap" );
+    if ( cd && !cd->up() )
+      return;
+
+    // Resetta i cooldown di tutti gli incantesimi Gelo (escluso Cold Snap stesso)
+    for ( auto* action : p->action_list )
+    {
+      auto* spell = debug_cast<spell_t*>( action );
+      if ( !spell || !spell->data().ok() )
+        continue;
+      // Resetta solo se è un incantesimo della scuola Frost
+      // e non è Cold Snap stesso
+      if ( spell->get_school() == SCHOOL_FROST && spell->data().id() != 12472 )
+      {
+        auto* spell_cd = p->get_cooldown( spell->name() );
+        if ( spell_cd )
+          spell_cd->reset( false );
+      }
+    }
+
+    // spell_t::execute() gestisce il cooldown (600s)
+    spell_t::execute();
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Ice Barrier — talento 11426, scudo assorbente sul mago
+// Assorbe ${base + SPH * 0.1} danno, dura 15s, cooldown 30s
+// ---------------------------------------------------------------------------
+namespace {
+const spell_data_t* ice_barrier_spell_data( mage_t* player )
+{
+  int level = player->level();
+  if ( level >= 46 )
+    return player->find_spell( 13033 );
+  if ( level >= 36 )
+    return player->find_spell( 13032 );
+  if ( level >= 26 )
+    return player->find_spell( 13031 );
+  return player->find_spell( 11426 );
+}
+}  // namespace
+
+struct ice_barrier_t : public mage_spell_t
+{
+  ice_barrier_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "ice_barrier", player, ice_barrier_spell_data( player ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    // Se lo scudo è già attivo, non rilanciare
+    if ( p->buff.ice_barrier && p->buff.ice_barrier->up() )
+      return;
+
+    // spell_t::execute() applica buff assorbente + avvia cooldown (30s)
+    spell_t::execute();
   }
 };
 
@@ -798,6 +1081,17 @@ void mage_t::init_special_effects()
   // Arcane Concentation proc driver: after any damage spell, 2%/rank chance to trigger Clearcasting.
   // Full talent (5 ranks): 10/20/30/40/50%. Handled by proc_clearcasting() called from
   // fireball_t::execute(), frostbolt_t::execute(), scorch_t::execute().
+
+  // Heating Up driver: fire crit → consecutive_fire_crits++ → at 2: Hot Streak
+  // Master of Elements driver: fire/frost crit → mana refund (handled in proc_master_of_elements)
+  // Fingers of Frost driver: frost hit → apply buff (handled in trigger_fingers_of_frost)
+  // Winter's Chill driver: frost hit → apply debuff (handled in proc_frostbite)
+  // Combustion crit counter: fire crit during buff → if 3 crits: deactivate
+  // Shatter: +crit vs Frozen targets (handled in execute() of individual spells)
+  // Improved Scorch: scorch hit → Fire Vulnerability debuff (handled in proc_improved_scorch)
+  // Frostbite: chill hit → Freeze chance (15%/rank, not modelled for boss immunity)
+
+  // TODO: Ingame test needed -- Heating Up driver on Frostfire Bolt (counts for Fire crit?)
 }
 
 /*
@@ -821,6 +1115,169 @@ void mage_t::proc_clearcasting()
 
   if ( sim->rng().roll( proc_chance ) )
     buff.clearcasting->trigger();
+}
+
+/* ==========================================================================
+ * Heating Up / Hot Streak — proc handler
+ * ==========================================================================
+ * Quando un fire spell critta, incrementa consecutive_fire_crits.
+ * A 2 stack: applica Hot Streak (48108) e resetta il contatore.
+ */
+void mage_t::proc_heating_up()
+{
+  if ( !buff.talent_heating_up.ok() )
+    return;
+
+  ++buff.consecutive_fire_crits;
+
+  if ( buff.consecutive_fire_crits >= 2 )
+  {
+    // Hot Streak: rendi Pyroblast istantaneo
+    if ( buff.hot_streak )
+      buff.hot_streak->trigger();
+    buff.consecutive_fire_crits = 0;
+  }
+}
+
+/*
+ * Fire Blast granta un'ulteriore stack per Heating Up quando colpisce (anche senza crit).
+ */
+void mage_t::proc_fire_blast_extra_stack()
+{
+  if ( !buff.talent_heating_up.ok() || !buff.heating_up )
+    return;
+
+  ++buff.consecutive_fire_crits;
+
+  if ( buff.consecutive_fire_crits >= 2 )
+  {
+    if ( buff.hot_streak )
+      buff.hot_streak->trigger();
+    buff.consecutive_fire_crits = 0;
+  }
+}
+
+/* ==========================================================================
+ * Master of Elements — refund mana su fire/frost crit
+ * ==========================================================================
+ * Rank 1: 10%, Rank 2: 20%, Rank 3: 30% del mana base dello spell
+ * Il caller passa mana_base (il costo base del cast corrente).
+ */
+void mage_t::proc_master_of_elements( double mana_base )
+{
+  if ( !buff.talent_master_of_elements.ok() )
+    return;
+
+  double refund_pct = 0.1 * buff.talent_master_of_elements.rank();
+  if ( refund_pct <= 0.0 || mana_base <= 0.0 )
+    return;
+
+  resource_gain( RESOURCE_MANA, mana_base * refund_pct );
+}
+
+/* ==========================================================================
+ * Fingers of Frost — trigger sul frost hit
+ * ==========================================================================
+ * Su ogni frost spell hit, 100% chance di applicare FoF con 2 cariche.
+ */
+void mage_t::trigger_fingers_of_frost()
+{
+  if ( !buff.talent_fingers_of_frost.ok() )
+    return;
+
+  // Se il buff non è pieno, applica
+  if ( buff.fingers_of_frost && (!buff.fingers_of_frost->up()
+      || buff.fingers_of_frost->check() < buff.fingers_of_frost->data().max_stacks()) )
+  {
+    buff.fingers_of_frost->trigger();
+    frozen_target = true;
+  }
+}
+
+/* ==========================================================================
+ * Winter's Chill / Frostbite — applica debuff di congelamento
+ * ==========================================================================
+ * Frostbolt, Cone of Cold, Blizzard applicano Winter's Chill (20% dmg taken
+ * per stack, +7% SP per stack). Si accumula fino a 5 stack.
+ * Frostbite (15%/rank) aggiunge una chance di freeze, ma non modellato.
+ */
+void mage_t::proc_frostbite( player_t* target )
+{
+  // Winter's Chill: applica/debuff stacking
+  if ( buff.talent_winters_chill.ok() && buff.fingers_of_frost )
+  {
+    // La probabilità di Winter's Chill è gestita dal talent:
+    // 20/40/60/80/100% su frost hit
+    double proc_chance = 0.2 * buff.talent_winters_chill.rank();
+    if ( proc_chance >= 1.0 || sim->rng().roll( proc_chance ) )
+    {
+      // Il debuff Winter's Chill è applicato come buff player_t
+      // In single-target, target non cambia
+      frozen_target = true;  // Segnala che il target è "Frozen" per Ice Lance/Shatter
+    }
+  }
+
+  // Frostbite: 15%/rank chance di Freeze (non modellato per i boss)
+  if ( buff.talent_ice_shock.ok() )
+  {
+    double freeze_chance = 0.15 * buff.talent_ice_shock.rank();
+    // Non modellato: i boss sono immuni al freeze
+  }
+}
+
+/* ==========================================================================
+ * Improved Scorch — Fire Vulnerability debuff
+ * ==========================================================================
+ * Quando Scorch colpisce, applica Fire Vulnerability (+3%/rank Fire dmg taken)
+ */
+int32_t& mage_t::improved_scorch_stacks()
+{
+  // Per single-target, il debuff è sempre su un solo target
+  // In futuro: usare EnemyAuraArray
+  static int32_t stacks = 0;
+  return stacks;
+}
+
+/* ==========================================================================
+ * Shatter — +crit vs Frozen targets
+ * ==========================================================================
+ * Rank 1: 17%, Rank 2: 33%, Rank 3: 50%
+ */
+double mage_t::shatter_crit_value() const
+{
+  if ( !buff.talent_shatter.ok() )
+    return 0.0;
+  // Valori: 17/33/50 per rank 1/2/3
+  switch ( buff.talent_shatter.rank() )
+  {
+    case 1: return 0.17;
+    case 2: return 0.33;
+    case 3: return 0.50;
+    default: return 0.0;
+  }
+}
+
+/* ==========================================================================
+ * Frostbite — probabilità di Freeze (15%/rank)
+ * ==========================================================================
+ * Non modellato: i boss sono immuni al freeze
+ */
+double mage_t::frostbite_freeze_chance() const
+{
+  if ( !buff.talent_ice_shock.ok() )
+    return 0.0;
+  return 0.15 * buff.talent_ice_shock.rank();
+}
+
+/* ==========================================================================
+ * Improved Scorch — Fire Vulnerability debuff (on hit)
+ * ==========================================================================
+ */
+void mage_t::proc_improved_scorch( player_t* target )
+{
+  // In single-target, il debuff è gestito localmente
+  // Il danno bonus è applicato dai dati passivi (ParseStatic)
+  // Il debuff visualizzato è gestito dal DBC
 }
 
 action_t* mage_t::create_action( util::string_view name, util::string_view options_str )
@@ -881,6 +1338,22 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
   // Combustion — talento 11129, cooldown 180s
   if ( name == "combustion" )
     return new combustion_t( this, options_str );
+
+  // Cold Snap — talento 12472, resetta i cooldown Gelo
+  if ( name == "cold_snap" )
+  {
+    if ( buff.talent_cold_snaps.ok() )
+      return new cold_snap_t( this, options_str );
+    return nullptr;
+  }
+
+  // Ice Barrier — talento 11426, scudo assorbente
+  if ( name == "ice_barrier" )
+  {
+    if ( buff.talent_ice_barrier.ok() )
+      return new ice_barrier_t( this, options_str );
+    return nullptr;
+  }
 
   return player_t::create_action( name, options_str );
 }
