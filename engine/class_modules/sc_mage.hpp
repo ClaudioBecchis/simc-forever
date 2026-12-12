@@ -38,6 +38,7 @@ struct mage_t final : public player_t
     spell_ranks_t arcane_wrath;
     spell_ranks_t pyroblast;
     spell_ranks_t ice_lance;
+    spell_ranks_t ignite;
   } rank;
 
   struct
@@ -71,6 +72,8 @@ struct mage_t final : public player_t
     buff_t* shatter_crit = nullptr;   // Shatter crit bonus buff
     buff_t* ice_barrier = nullptr;    // Ice Barrier absorb buff
     buff_t* winter_chill_debuff = nullptr; // Winter's Chill debuff on target
+    player_talent_t talent_ignite;    // Ignite talent — grants the DoT mechanic
+    double ignite_crit_amount = 0.0;  // fire damage amount for ignite DoT
     int32_t consecutive_fire_crits = 0;  // Heating Up counter
     int32_t combustion_crit_count = 0;   // crits during Combustion buff
     int32_t fingers_of_frost_charges = 0;
@@ -106,6 +109,7 @@ struct mage_t final : public player_t
   void proc_improved_scorch( player_t* target );
   void proc_fire_blast_extra_stack();
   void trigger_fingers_of_frost();
+  void apply_ignite( player_t* target );
 
   void apply_frostbite_debuff( player_t* target );
 };

@@ -33,29 +33,35 @@ std::string temporary_enchant( const player_t* )
 }
 
 // ---------------------------------------------------------------------------
-// Fire rotation: scorch → fireball, fire_blast → pyroblast, combustion
+// Fire rotation: fireball → scorch (solo debuff), pyroblast (Hot Streak), combustion
 // ---------------------------------------------------------------------------
 void fire_rotation( action_priority_list_t* default_, mage_t* m )
 {
   if ( !m )
     return;
 
-  // Combustion — cooldown 180s, usa quando disponibile e Hot Streak ready
+  // Evocation — mana recovery quando troppo basso per Fireball
+  default_->add_action( "evocation,if=mana.pct<10" );
+
+  // Combustion — cooldown 180s, usa quando disponibile e Pyroblast pronto o Hot Streak
   if ( m->buff.talent_combustion.ok() )
     default_->add_action( "combustion,if=cooldown.combustion.up" );
 
+  // Pyroblast — quando Hot Streak attivo (istantaneo)
+  default_->add_action( "pyroblast,if=buff.hot_streak.up" );
+
   // Fireball — main cast quando Heating Up e Hot Streak non attivi
   default_->add_action( "fireball,if=!buff.heating_up.up&&!buff.hot_streak.up" );
+
+  // Scorch — filler quando mana basso e Heating Up / Hot Streak non attivi
+  default_->add_action( "scorch,if=!buff.heating_up.up&&!buff.hot_streak.up&&mana.pct<30" );
 
   // Fire Blast — usa Heating Up extra stack quando Heating Up attivo
   if ( m->buff.talent_heating_up.ok() )
     default_->add_action( "fire_blast,if=buff.heating_up.up" );
 
-  // Scorch — filler quando Heating Up e Hot Streak non attivi
-  default_->add_action( "scorch,if=!buff.heating_up.up&&!buff.hot_streak.up" );
-
-  // Pyroblast — quando Hot Streak attivo (istantaneo)
-  default_->add_action( "pyroblast,if=buff.hot_streak.up" );
+  // Scorch — filler solo quando Heating Up e Hot Streak non attivi e mana basso
+  default_->add_action( "scorch,if=!buff.heating_up.up&&!buff.hot_streak.up&&mana.pct<30" );
 
   // Flamestrike / Blast Wave — AoE disabilitati in single-target: t.target_count non disponibile in SimC 1.60
 }
@@ -91,32 +97,36 @@ void frost_rotation( action_priority_list_t* default_, mage_t* m )
 }
 
 // ---------------------------------------------------------------------------
-// Arcane rotation: arcane_blast → arcane_missiles, arcane_wrath, arcane_barrage
+// Arcane rotation: arcane_wrath (con AP/POM), arcane_missiles, arcane_blast
 // ---------------------------------------------------------------------------
 void arcane_rotation( action_priority_list_t* default_, mage_t* m )
 {
   if ( !m )
     return;
 
-  // Presence of Mind — annulla cast time
-  if ( m->buff.talent_presence_of_mind.ok() )
-    default_->add_action( "presence_of_mind,if=cooldown.presence_of_mind.up" );
+  // Evocation — mana recovery quando <= 10%
+  default_->add_action( "evocation,if=mana.pct<=10" );
 
-  // Arcane Power — +30% damage
+  // Arcane Power — +30% damage: usa quando buff attivo
   if ( m->buff.talent_arcane_power.ok() )
     default_->add_action( "arcane_power,if=cooldown.arcane_power.up" );
 
-  // Arcane Blast — main cast (sempre disponibile per il Mago, anche senza punti trait)
-  default_->add_action( "arcane_blast" );
+  // Arcane Wrath — quando Arcane Power buff attivo (instant con Presence of Mind)
+  if ( m->buff.talent_arcane_power.ok() )
+    default_->add_action( "arcane_wrath,if=buff.arcane_power.up" );
+
+  // Presence of Mind — annulla cast time: usa prima di Arcane Wrath
+  if ( m->buff.talent_presence_of_mind.ok() )
+    default_->add_action( "presence_of_mind,if=cooldown.presence_of_mind.up" );
 
   // Arcane Missiles — channel quando triggerato
   default_->add_action( "arcane_missiles" );
 
-  // Arcane Wrath — filler
-  default_->add_action( "arcane_wrath" );
+  // Arcane Blast — main cast (sempre disponibile per il Mago, anche senza punti trait)
+  default_->add_action( "arcane_blast" );
 
-  // Evocation — mana recovery
-  default_->add_action( "evocation,if=mana.pct<30" );
+  // Arcane Wrath — filler quando Arcane Power non attivo
+  default_->add_action( "arcane_wrath" );
 }
 
 // ---------------------------------------------------------------------------

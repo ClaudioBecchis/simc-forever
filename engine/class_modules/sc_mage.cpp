@@ -79,6 +79,13 @@ struct fireball_t : public mage_spell_t
     if ( this->execute_state->result == RESULT_CRIT )
       p->proc_heating_up();
 
+    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
+    if ( this->execute_state->result == RESULT_CRIT )
+    {
+      p->buff.ignite_crit_amount = this->execute_state->result_total;
+      p->apply_ignite( this->target );
+    }
+
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
 
@@ -143,6 +150,13 @@ struct scorch_t : public mage_spell_t
     if ( this->execute_state->result == RESULT_CRIT )
       p->proc_heating_up();
 
+    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
+    if ( this->execute_state->result == RESULT_CRIT )
+    {
+      p->buff.ignite_crit_amount = this->execute_state->result_total;
+      p->apply_ignite( this->target );
+    }
+
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
 
@@ -174,6 +188,13 @@ struct fire_blast_t : public mage_spell_t
         p->proc_heating_up();
       else if ( this->execute_state->result == RESULT_HIT )
         p->proc_fire_blast_extra_stack();
+    }
+
+    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
+    if ( this->execute_state->result == RESULT_CRIT )
+    {
+      p->buff.ignite_crit_amount = this->execute_state->result_total;
+      p->apply_ignite( this->target );
     }
 
     // Master of Elements: refund mana on fire crit
@@ -271,6 +292,13 @@ struct flamestrike_t : public mage_spell_t
     auto p = static_cast<mage_t*>( this->player );
 
     spell_t::execute();
+
+    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
+    if ( this->execute_state->result == RESULT_CRIT )
+    {
+      p->buff.ignite_crit_amount = this->execute_state->result_total;
+      p->apply_ignite( this->target );
+    }
 
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -460,6 +488,13 @@ struct pyroblast_t : public mage_spell_t
     // Heating Up: track consecutive fire crits
     if ( this->execute_state->result == RESULT_CRIT )
       p->proc_heating_up();
+
+    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
+    if ( this->execute_state->result == RESULT_CRIT )
+    {
+      p->buff.ignite_crit_amount = this->execute_state->result_total;
+      p->apply_ignite( this->target );
+    }
 
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -1039,6 +1074,11 @@ void mage_t::init_spells()
     spell_container_t().set_spell( 12051 ),  // 20 - rank 1 (8s channel, 480s CD)
   };
 
+  // Ignite — DoT da fire crit (spell 412538, trigger 11119 non in DBC)
+  rank.ignite = { this,
+    spell_container_t().set_spell(412538 ),  // 60 - rank 1 (DoT fire damage on fire crit)
+  };
+
   // Arcane Intellect — buff Intelletto (lv1)
   rank.arcane_intellect = { this,
     spell_container_t().set_spell( 1459 ),  // 1  - rank 1 (3600s duration)
@@ -1064,6 +1104,7 @@ void mage_t::init_spells()
   buff.talent_pyroblast = find_talent_spell( talent_tree::CLASS, 11366 );
   buff.talent_master_of_elements = find_talent_spell( talent_tree::CLASS, 29074 );
   buff.talent_critical_mass = find_talent_spell( talent_tree::CLASS, 11115 );
+  buff.talent_ignite = find_talent_spell( talent_tree::CLASS, 23920 );
 
   // Rileva talenti Gelo
   buff.talent_ice_lance = find_talent_spell( talent_tree::CLASS, 1312002 );
@@ -1482,6 +1523,66 @@ void mage_t::proc_improved_scorch( player_t* target )
   // In single-target, il debuff è gestito localmente
   // Il danno bonus è applicato dai dati passivi (ParseStatic)
   // Il debuff visualizzato è gestito dal DBC
+}
+
+/* ==========================================================================
+ * ignite_spell_t — spell wrapper per applicare il DoT Ignite manualmente
+ *
+ * Il DoT viene creato dal motore DBC tramite il flow standard execute()
+ * → schedule_travel() → impact() → trigger_dot().
+ * Per istantaneo, time_to_travel == 0 → impact() è chiamato subito.
+ *
+ * Il danno del DoT deve corrispondere al fire damage del crit che lo
+ * ha attivato. Override di calculate_crit_damage_bonus() per restituire
+ * il valore memorizzato invece di ricalcolare il bonus critico.
+ * ==========================================================================
+ */
+struct ignite_spell_t : public spell_t
+{
+  ignite_spell_t( mage_t* player, util::string_view options_str,
+                  const spell_data_t* s )
+    : spell_t( "ignite", player, s )
+  {
+    parse_options( options_str );
+    // Il DoT si applica solo su target (harmful)
+    harmful     = true;
+    background  = true; // background: non entra nella lista APL foreground
+    trigger_gcd = 0_ms; // nessun GCD per un proc DoT
+  }
+
+  double calculate_crit_damage_bonus( action_state_t* s ) const override
+  {
+    // Il crit damage amount è già il valore totale (senza moltiplicatore critico)
+    // Restituiscilo così come è (nessun raddoppio da applicare).
+    auto p = static_cast<mage_t*>( this->player );
+    s->result_total  = p->buff.ignite_crit_amount;
+    s->result_crit_bonus = 0.0;
+    return s->result_total;
+  }
+};
+
+/* ==========================================================================
+ * apply_ignite — applica il DoT Ignite su un target quando un fire spell critta
+ * ==========================================================================
+ */
+void mage_t::apply_ignite( player_t* target )
+{
+  // Ignite attivo solo se talento è preso
+  if ( !buff.talent_ignite.ok() )
+    return;
+
+  // Trova la spell data per il DoT Ignite (412538)
+  const spell_data_t* ignite_sd = find_spell( 412538 );
+  if ( !ignite_sd )
+    return;
+
+  // Crea il DoT manualmente: ignite_spell_t gestisce il flow standard
+  ignite_spell_t ignite( this, "", ignite_sd );
+  ignite.set_target( target );
+
+  // Esegui la spell: per istantaneo, execute() chiama impact() subito,
+  // che chiama trigger_dot() per creare e avviare il DoT.
+  ignite.execute();
 }
 
 action_t* mage_t::create_action( util::string_view name, util::string_view options_str )
