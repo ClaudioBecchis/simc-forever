@@ -85,6 +85,72 @@ Istruzioni complete: `_istruzioni/00-LEGGIMI.md`.
 - [x] Spec capture from profile: `spec` member in mage_t, captured from `spec_talents_str`
 - [x] Commit finale + patch `finale`
 
+## Passo 6 — Correzione Ice Lance SP Coefficient (`ice-lance-investigation.md`)
+- [x] Ice Lance SP Coefficient troppo alto — DPE=917 vs Frostbolt DPE=673 (ratio 1.36x, dovrebbe essere inferiore o paragonabile)
+- [x] Analisi DBC: Ice Lance `_sp_coeff=0` in sc_spell_data.inc (effect 1238151)
+- [x] WoWSims SP override: Ice Lance SPCoefDirect = 0.115 (EV-0171 measurement)
+- [x] Fix: impostare `spell_power_mod.direct = 0.115` in ice_lance_t (già applicato in commit 49d9fd5)
+- [x] Rebuild + test — Ice Lance DPE=920, Frostbolt DPE=673, ratio 1.37x (stabile con SP=0)
+- [x] Arcane Charge: non esiste in 1.12 (abilità Legion+), in WoWSims "Arcane Charge" = buff 400573 (già implementato)
+- [x] Commit + patch
+
 ## Blocchi aperti
 - Mana gems (ID 42694-42697 non nei DBC) e Wand (action_t dedicata non implementata) — basse priorità, bloccate.
 - Evocation: aura +1500% regen non modellata (effetto applicato via DBC "Modify Power Regen +1500%").
+
+
+# TASKS — moduli di classe di SimC Forever (riprendi dalla prima voce non spuntata)
+
+Regole e comandi: `_istruzioni/00-LEGGIMI-CLASSI.md`. Spunta solo cio' che hai PROVATO con `prova_classe.py`.
+
+## 1. Druido — `_istruzioni/CLASSE-1-druido.md`
+- [ ] A — analisi, `_istruzioni/ANALISI_druido.md` scritto
+- [ ] B — abilita' e rotazione base di ogni spec, profili lv60 in `profiles/Druid/`, commit
+- [ ] C — meccaniche e talenti, commit
+- [ ] D — verifica su tutti i profili (nessun inf/nan/Unknown, fermo < 40%), ordine vs WoWSims, rapporto, patch
+
+## 2. Guerriero — `_istruzioni/CLASSE-2-guerriero.md`
+- [ ] A — analisi, `_istruzioni/ANALISI_guerriero.md` scritto
+- [ ] B — abilita' e rotazione base di ogni spec, profili lv60 in `profiles/Warrior/`, commit
+- [ ] C — meccaniche e talenti, commit
+- [ ] D — verifica su tutti i profili (nessun inf/nan/Unknown, fermo < 40%), ordine vs WoWSims, rapporto, patch
+
+## 3. Paladino — `_istruzioni/CLASSE-3-paladino.md`
+- [ ] A — analisi, `_istruzioni/ANALISI_paladino.md` scritto
+- [ ] B — abilita' e rotazione base di ogni spec, profili lv60 in `profiles/Paladin/`, commit
+- [ ] C — meccaniche e talenti, commit
+- [ ] D — verifica su tutti i profili (nessun inf/nan/Unknown, fermo < 40%), ordine vs WoWSims, rapporto, patch
+
+## 4. Sacerdote — `_istruzioni/CLASSE-4-sacerdote.md`
+- [ ] A — analisi, `_istruzioni/ANALISI_sacerdote.md` scritto
+- [ ] B — abilita' e rotazione base di ogni spec, profili lv60 in `profiles/Priest/`, commit
+- [ ] C — meccaniche e talenti, commit
+- [ ] D — verifica su tutti i profili (nessun inf/nan/Unknown, fermo < 40%), ordine vs WoWSims, rapporto, patch
+
+## 5. Ladro — `_istruzioni/CLASSE-5-ladro.md`
+- [ ] A — analisi, `_istruzioni/ANALISI_ladro.md` scritto
+- [ ] B — abilita' e rotazione base di ogni spec, profili lv60 in `profiles/Rogue/`, commit
+- [ ] C — meccaniche e talenti, commit
+- [ ] D — verifica su tutti i profili (nessun inf/nan/Unknown, fermo < 40%), ordine vs WoWSims, rapporto, patch
+
+## 6. Sciamano — `_istruzioni/CLASSE-6-sciamano.md`
+- [ ] A — analisi, `_istruzioni/ANALISI_sciamano.md` scritto
+- [ ] B — abilita' e rotazione base di ogni spec, profili lv60 in `profiles/Shaman/`, commit
+- [ ] C — meccaniche e talenti, commit
+- [ ] D — verifica su tutti i profili (nessun inf/nan/Unknown, fermo < 40%), ordine vs WoWSims, rapporto, patch
+
+## 7. Cacciatore — `_istruzioni/CLASSE-7-cacciatore.md`
+- [ ] A — analisi, `_istruzioni/ANALISI_cacciatore.md` scritto
+- [ ] B — abilita' e rotazione base di ogni spec, profili lv60 in `profiles/Hunter/`, commit
+- [ ] C — meccaniche e talenti, commit
+- [ ] D — verifica su tutti i profili (nessun inf/nan/Unknown, fermo < 40%), ordine vs WoWSims, rapporto, patch
+
+## 8. Stregone — `_istruzioni/CLASSE-8-stregone.md`
+- [ ] A — analisi, `_istruzioni/ANALISI_stregone.md` scritto
+- [ ] B — abilita' e rotazione base di ogni spec, profili lv60 in `profiles/Warlock/`, commit
+- [ ] C — meccaniche e talenti, commit
+- [ ] D — verifica su tutti i profili (nessun inf/nan/Unknown, fermo < 40%), ordine vs WoWSims, rapporto, patch
+
+## Fine
+- [ ] `_istruzioni/RAPPORTO_FINALE.md` scritto
+
