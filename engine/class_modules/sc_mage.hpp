@@ -96,6 +96,10 @@ struct mage_t final : public player_t
   // Set via "rotation=" option. Valid values: fire, frost, arcane.
   std::string rotation = "";
 
+  // Spec from profile "spec=" option (frost/fire/arcane).
+  // Used to determine rotation when class_talents=all loads all traits.
+  std::string spec = "";
+
   void proc_clearcasting();
   void proc_heating_up();
   void proc_master_of_elements( double mana_base );

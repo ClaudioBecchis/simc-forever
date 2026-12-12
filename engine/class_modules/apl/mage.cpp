@@ -44,15 +44,15 @@ void fire_rotation( action_priority_list_t* default_, mage_t* m )
   if ( m->buff.talent_combustion.ok() )
     default_->add_action( "combustion,if=cooldown.combustion.up" );
 
-  // Fireball — main cast quando Heating Up non attivo (non Hot Streak)
-  default_->add_action( "fireball,if=!buff.heating_up.up" );
+  // Fireball — main cast quando Heating Up e Hot Streak non attivi
+  default_->add_action( "fireball,if=!buff.heating_up.up&&!buff.hot_streak.up" );
 
   // Fire Blast — usa Heating Up extra stack quando Heating Up attivo
   if ( m->buff.talent_heating_up.ok() )
     default_->add_action( "fire_blast,if=buff.heating_up.up" );
 
-  // Scorch — filler quando Hot Streak non attivo (Pyroblast istantaneo lo è)
-  default_->add_action( "scorch,if=!buff.hot_streak.up" );
+  // Scorch — filler quando Heating Up e Hot Streak non attivi
+  default_->add_action( "scorch,if=!buff.heating_up.up&&!buff.hot_streak.up" );
 
   // Pyroblast — quando Hot Streak attivo (istantaneo)
   default_->add_action( "pyroblast,if=buff.hot_streak.up" );
@@ -106,9 +106,8 @@ void arcane_rotation( action_priority_list_t* default_, mage_t* m )
   if ( m->buff.talent_arcane_power.ok() )
     default_->add_action( "arcane_power,if=cooldown.arcane_power.up" );
 
-  // Arcane Blast — main cast con combo counter (stack buff 400573)
-  if ( m->buff.talent_arcane_blast.ok() )
-    default_->add_action( "arcane_blast,if=buff.arcane_blast_stacks.up" );
+  // Arcane Blast — main cast (sempre disponibile per il Mago, anche senza punti trait)
+  default_->add_action( "arcane_blast" );
 
   // Arcane Missiles — channel quando triggerato
   default_->add_action( "arcane_missiles" );
@@ -152,10 +151,12 @@ void mage( player_t* p )
   // Routing: determina la rotazione in base allo spec attivo.
   //
   // Priorità di detection (ordine critico):
-  //   1) rotation= esplicito (da init_spells() name detection) → sempre sovrascrive
-  //   2) Frost talents (ice_lance, fingers_of_frost) → frost
-  //   3) Fire talents (combustion, heating_up) → fire
-  //   4) Default: frost (il più comune per un Mago generico non specializzato)
+  //   1) spec=frost/fire/arcane dal profilo (maggior controllo dell'utente)
+  //   2) rotation= esplicito (name detection in init_spells) → sovrascrive se presente
+  //   3) Frost talents (ice_lance, fingers_of_frost) → frost
+  //   4) Fire talents (combustion, heating_up) → fire
+  //   5) Arcane talents (arcane_power, arcane_blast) → arcane
+  //   6) Default: frost (il più comune per un Mago generico non specializzato)
   //
   // Quando class_talents=all attiva tutti i talenti (Fire + Frost),
   // la detection per nome del profilo (init_spells) è l'unico modo
@@ -163,13 +164,23 @@ void mage( player_t* p )
   std::string spec = "frost";  // Default: frost (più comune, frostbolt filler)
   if ( m )
   {
-    // 1) rotation= esplicito (name detection in init_spells) → SEMPRE sovrascrive
-    if ( m->rotation == "fire" || m->rotation == "fuoco" )
+    // 1) spec=frost/fire/arcane dal profilo → priorità massima
+    if ( m->spec == "fire" || m->spec == "fuoco" )
+      spec = "fire";
+    else if ( m->spec == "frost" || m->spec == "gelo" )
+      spec = "frost";
+    else if ( m->spec == "arcane" )
+      spec = "arcane";
+
+    // 2) rotation= esplicito (name detection in init_spells) → sovrascrive spec
+    else if ( m->rotation == "arcane" || m->rotation == "arcano" )
+      spec = "arcane";
+    else if ( m->rotation == "fire" || m->rotation == "fuoco" )
       spec = "fire";
     else if ( m->rotation == "frost" || m->rotation == "gelo" )
       spec = "frost";
 
-    // 2) Solo se rotation non è impostato, usa talent detection
+    // 3) Solo se né spec né rotation sono impostati, usa talent detection
     else if ( m->buff.talent_ice_lance.ok() || m->buff.talent_fingers_of_frost.ok() )
       spec = "frost";
     else if ( m->buff.talent_combustion.ok() || m->buff.talent_heating_up.ok() )

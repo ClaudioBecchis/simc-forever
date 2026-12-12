@@ -1,4 +1,5 @@
 mage="Arcano"
 level=60
 race=human
+spec=arcane
 class_talents=130539:5/130536:5/130528:5/130529:3/130530:5/130527:3

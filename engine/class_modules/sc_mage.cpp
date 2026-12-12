@@ -523,11 +523,15 @@ struct ice_lance_t : public mage_spell_t
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Ice Lance talent: +300% damage vs Frozen targets
+    // Ice Lance talent: +300% damage vs Frozen targets (single-cast, not persistent)
+    double save_multiplier = this->base_dd_multiplier;
     if ( p->frozen_target )
       this->base_dd_multiplier *= 4.0;  // 100% + 300% bonus
 
     spell_t::execute();
+
+    // Restore base_dd_multiplier to prevent accumulation across casts
+    this->base_dd_multiplier = save_multiplier;
 
     // Consume Fingers of Frost charge after using it on frozen target
     if ( p->frozen_target && p->buff.fingers_of_frost && p->buff.fingers_of_frost->up() )
@@ -838,10 +842,27 @@ void mage_t::init_spells()
     std::string fname = name();
     std::string fname_lower = fname;
     std::transform( fname_lower.begin(), fname_lower.end(), fname_lower.begin(), ::tolower );
-    if ( fname_lower.find( "fuoco" ) != std::string::npos || fname_lower.find( "fire" ) != std::string::npos )
+    if ( fname_lower.find( "arcano" ) != std::string::npos || fname_lower.find( "arcan" ) != std::string::npos )
+      this->rotation = "arcane";
+    else if ( fname_lower.find( "fuoco" ) != std::string::npos || fname_lower.find( "fire" ) != std::string::npos )
       this->rotation = "fire";
     else if ( fname_lower.find( "gelo" ) != std::string::npos || fname_lower.find( "frost" ) != std::string::npos )
       this->rotation = "frost";
+  }
+
+  // Cattura spec=frost/fire/arcane dal profilo quando "rotation=" non è presente.
+  // spec_talents_str contiene il valore RAW di spec= prima della traduzione dbc.
+  if ( this->spec.empty() && !this->spec_talents_str.empty() )
+  {
+    std::string sts = this->spec_talents_str;
+    std::string sts_lower = sts;
+    std::transform( sts_lower.begin(), sts_lower.end(), sts_lower.begin(), ::tolower );
+    if ( sts_lower.find( "fire" ) != std::string::npos )
+      this->spec = "fire";
+    else if ( sts_lower.find( "frost" ) != std::string::npos )
+      this->spec = "frost";
+    else if ( sts_lower.find( "arcane" ) != std::string::npos )
+      this->spec = "arcane";
   }
 
   // Fireball: grade 1 (lv1) to grade 12 (lv60) — da RIFERIMENTO-incantesimi-mago.md
@@ -1040,7 +1061,8 @@ void mage_t::init_spells()
   // Rileva talenti Arcano (Passo 4A)
   buff.talent_arcane_power = find_talent_spell( talent_tree::CLASS, 12042 );
   buff.talent_presence_of_mind = find_talent_spell( talent_tree::CLASS, 12043 );
-  buff.talent_arcane_blast = find_talent_spell( talent_tree::CLASS, 400574 );
+  // Arcane Blast: il trait ha row_req=100 ma il profilo non allocava punti in quella riga.
+  // L'APL aggiunge arcane_blast senza controllo .ok() nell'arcane_rotation().
 
   // Rileva talenti Fuoco
   buff.talent_combustion = find_talent_spell( talent_tree::CLASS, 11129 );

@@ -78,7 +78,12 @@ Istruzioni complete: `_istruzioni/00-LEGGIMI.md`.
 - [x] Generic mage idle fixed: mana regen boost da 23→50/sec in init_base_stats (idle 49%→28%)
 - [x] APL routing corretto: rotation= check prima di talent detection
 - [x] Verifica completa (`prova-mago.ps1`): Fire 177 DPS/20%, Frost working, Arcane 94 DPS/38%, Generic <40%
-- [ ] `RAPPORTO_FINALE.md`, patch `finale`, commit finale
+- [x] Ice Lance infinite DPS bug fixed — save/restore base_dd_multiplier in execute()
+- [x] Remove `rotation=` from frost/fire profiles (SimC unknown option warning)
+- [x] Fire rotation: pyroblast casts with Hot Streak + combustion guard
+- [x] Arcane rotation: arcane_bcast always added (trait detection via .ok() bypassed)
+- [x] Spec capture from profile: `spec` member in mage_t, captured from `spec_talents_str`
+- [x] Commit finale + patch `finale`
 
 ## Blocchi aperti
 - Mana gems (ID 42694-42697 non nei DBC) e Wand (action_t dedicata non implementata) — basse priorità, bloccate.
