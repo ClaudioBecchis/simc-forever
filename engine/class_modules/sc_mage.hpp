@@ -77,12 +77,11 @@ struct mage_t final : public player_t
     timespan_t last_fingers_of_frost_refresh = timespan_t::min();
   } buff;
 
-  // Tracks whether the current target is Frozen (for Ice Lance +300% damage)
-  // Reset per target; in single-target sims, target doesn't change.
-  bool frozen_target = false;
-
   // Shatter: +crit vs Frozen targets (computed from talent rank)
   double shatter_crit_value() const;
+
+  // Frozen status: true solo quando Fingers of Frost è up (match WoWSims isFrozen)
+  bool is_frozen() const;
 
   // Improved Scorch: Fire Vulnerability debuff stack count per target
   // Index: 0 = no debuff array (not taken), otherwise target-specific

@@ -71,8 +71,8 @@ struct fireball_t : public mage_spell_t
     if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
       p->proc_improved_scorch( this->target );
 
-    // Shatter: +crit vs Frozen targets
-    if ( p->buff.talent_shatter.ok() && p->frozen_target )
+    // Shatter: +crit vs Frozen targets (WoWSims: isFrozen() = Fingers of Frost up)
+    if ( p->buff.talent_shatter.ok() && p->is_frozen() )
       p->base.spell_crit_chance += p->shatter_crit_value();
 
     // Heating Up: track consecutive fire crits
@@ -106,12 +106,9 @@ struct frostbolt_t : public mage_spell_t
     // Master of Elements: refund mana on frost crit
     p->proc_master_of_elements( this->last_resource_cost );
 
-    // Winter's Chill: apply debuff on hit
-    if ( p->buff.talent_winters_chill.ok() && this->execute_state->result == RESULT_HIT )
-      p->proc_frostbite( this->target );
-
-    // Shatter: +crit vs Frozen targets
-    if ( p->buff.talent_shatter.ok() && p->frozen_target )
+    // Winter's Chill: apply debuff on hit (DBC callback handles this)
+    // Shatter: +crit vs Frozen targets (WoWSims: isFrozen() = Fingers of Frost up)
+    if ( p->buff.talent_shatter.ok() && p->is_frozen() )
       p->base.spell_crit_chance += p->shatter_crit_value();
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
@@ -220,12 +217,9 @@ struct cone_of_cold_t : public mage_spell_t
     // Master of Elements: refund mana on frost crit
     p->proc_master_of_elements( this->last_resource_cost );
 
-    // Winter's Chill: apply debuff on hit
-    if ( p->buff.talent_winters_chill.ok() && this->execute_state->result == RESULT_HIT )
-      p->proc_frostbite( this->target );
-
-    // Shatter: +crit vs Frozen targets
-    if ( p->buff.talent_shatter.ok() && p->frozen_target )
+    // Winter's Chill: apply debuff on hit (DBC callback handles this)
+    // Shatter: +crit vs Frozen targets (WoWSims: isFrozen() = Fingers of Frost up)
+    if ( p->buff.talent_shatter.ok() && p->is_frozen() )
       p->base.spell_crit_chance += p->shatter_crit_value();
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
@@ -328,12 +322,9 @@ struct blizzard_t : public mage_spell_t
     // Master of Elements: refund mana on frost crit
     p->proc_master_of_elements( this->last_resource_cost );
 
-    // Winter's Chill: apply debuff on hit
-    if ( p->buff.talent_winters_chill.ok() && this->execute_state->result == RESULT_HIT )
-      p->proc_frostbite( this->target );
-
-    // Shatter: +crit vs Frozen targets
-    if ( p->buff.talent_shatter.ok() && p->frozen_target )
+    // Winter's Chill: apply debuff on hit (DBC callback handles this)
+    // Shatter: +crit vs Frozen targets (WoWSims: isFrozen() = Fingers of Frost up)
+    if ( p->buff.talent_shatter.ok() && p->is_frozen() )
       p->base.spell_crit_chance += p->shatter_crit_value();
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
@@ -517,15 +508,19 @@ struct ice_lance_t : public mage_spell_t
     mage_spell_t( "ice_lance", player, player->rank.ice_lance.find_rank()->spell() )
   {
     parse_options( options_str );
+    // DBC: no SP coefficient stated for Ice Lance (effect 1238151).
+    // WoWSims stores SPCoefDirect = 0.115 in overrides (EV-0171).
+    // At lv60, SP contribution is minimal (~30 on ~900 DPE) since SP is low.
+    spell_power_mod.direct = 0.115;
   }
 
   void execute() override
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Ice Lance talent: +300% damage vs Frozen targets (single-cast, not persistent)
+    // Ice Lance: x4 damage quando Fingers of Frost è attivo (WoWSims: isFrozen = FoF up)
     double save_multiplier = this->base_dd_multiplier;
-    if ( p->frozen_target )
+    if ( p->is_frozen() )
       this->base_dd_multiplier *= 4.0;  // 100% + 300% bonus
 
     spell_t::execute();
@@ -534,10 +529,10 @@ struct ice_lance_t : public mage_spell_t
     this->base_dd_multiplier = save_multiplier;
 
     // Consume Fingers of Frost charge after using it on frozen target
-    if ( p->frozen_target && p->buff.fingers_of_frost && p->buff.fingers_of_frost->up() )
+    // is_frozen() = buff.fingers_of_frost->up(), auto-clears when charges hit 0
+    if ( p->is_frozen() )
     {
       p->buff.fingers_of_frost->decrement();
-      p->frozen_target = false;  // Charge consumed, clear frozen flag
     }
 
     p->proc_clearcasting();
@@ -708,8 +703,7 @@ struct frostbolt_ao_t : public arcane_spell_t {
     auto p = static_cast<mage_t*>( this->player );
     spell_t::execute();
     p->proc_master_of_elements( this->last_resource_cost );
-    if ( p->buff.talent_winters_chill.ok() && this->execute_state->result == RESULT_HIT )
-      p->proc_frostbite( this->target );
+    // Winter's Chill debuff via DBC callback; frozen_target rimosso → is_frozen()
     p->trigger_fingers_of_frost();
     p->proc_clearcasting();
   }
@@ -1241,7 +1235,7 @@ void mage_t::init_special_effects()
 
     callbacks.register_callback_execute_function(
       driver->spell_id, [ this ]( auto, auto, auto, auto ) {
-        frozen_target = true;
+        // frozen_target replaced by is_frozen() — no longer needed here
       } );
 
     new dbc_proc_callback_t( this, *driver );
@@ -1387,6 +1381,16 @@ void mage_t::proc_master_of_elements( double mana_base )
 }
 
 /* ==========================================================================
+ * Frozen status — match WoWSims isFrozen()
+ * ==========================================================================
+ * Il bersaglio è "Frozen" SOLO quando l'aura Fingers of Frost è attiva.
+ */
+bool mage_t::is_frozen() const
+{
+  return buff.fingers_of_frost && buff.fingers_of_frost->up();
+}
+
+/* ==========================================================================
  * Fingers of Frost — trigger sul frost hit
  * ==========================================================================
  * Su ogni frost spell hit, 100% chance di applicare FoF con 2 cariche.
@@ -1401,7 +1405,7 @@ void mage_t::trigger_fingers_of_frost()
       || buff.fingers_of_frost->check() < buff.fingers_of_frost->data().max_stacks()) )
   {
     buff.fingers_of_frost->trigger();
-    frozen_target = true;
+    // is_frozen() checks buff.fingers_of_frost->up() — no manual flag needed
   }
 }
 
@@ -1414,13 +1418,8 @@ void mage_t::trigger_fingers_of_frost()
  */
 void mage_t::proc_frostbite( player_t* target )
 {
-  // Winter's Chill: sets frozen_target for Ice Lance/Shatter benefit
-  if ( buff.talent_winters_chill.ok() )
-  {
-    // La probabilità di Winter's Chill è gestita dal DBC callback
-    // In single-target, target non cambia
-    frozen_target = true;  // Segnala che il target è "Frozen" per Ice Lance/Shatter
-  }
+  // Winter's Chill: debuff applicato dal DBC callback (frozen_target rimosso)
+  // Frozen status è ora determinato da is_frozen() = Fingers of Frost up (WoWSims match)
 
   // Frostbite: 15%/rank chance di Freeze (non modellato per i boss)
   if ( buff.talent_ice_shock.ok() )
