@@ -170,12 +170,12 @@ struct fire_blast_t : public mage_spell_t
 
     spell_t::execute();
 
-    // Fire Blast grants an extra Heating Up stack on hit (not just crit)
-    if ( p->buff.talent_heating_up.ok() && this->execute_state->result == RESULT_HIT )
+    // Fire Blast grants an extra Heating Up stack on hit, or 2 stacks on crit
+    if ( p->buff.talent_heating_up.ok() )
     {
       if ( this->execute_state->result == RESULT_CRIT )
         p->proc_heating_up();
-      else
+      else if ( this->execute_state->result == RESULT_HIT )
         p->proc_fire_blast_extra_stack();
     }
 
