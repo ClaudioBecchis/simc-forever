@@ -43,7 +43,7 @@ void fire_rotation( action_priority_list_t* default_, mage_t* m )
   // Evocation — mana recovery quando troppo basso per Fireball
   default_->add_action( "evocation,if=mana.pct<10" );
 
-  // Combustion — cooldown 180s, usa quando disponibile e Pyroblast pronto o Hot Streak
+  // Combustion — cooldown 180s, usa quando disponibile
   if ( m->buff.talent_combustion.ok() )
     default_->add_action( "combustion,if=cooldown.combustion.up" );
 
@@ -53,15 +53,13 @@ void fire_rotation( action_priority_list_t* default_, mage_t* m )
   // Fireball — main cast quando Heating Up e Hot Streak non attivi
   default_->add_action( "fireball,if=!buff.heating_up.up&&!buff.hot_streak.up" );
 
-  // Scorch — filler quando mana basso e Heating Up / Hot Streak non attivi
-  default_->add_action( "scorch,if=!buff.heating_up.up&&!buff.hot_streak.up&&mana.pct<30" );
+  // Scorch — filler: main fire damage spell when fireball is on cooldown
+  // (Improved Scorch debuff non e' APL-visible, quindi senza condizione)
+  default_->add_action( "scorch" );
 
   // Fire Blast — usa Heating Up extra stack quando Heating Up attivo
   if ( m->buff.talent_heating_up.ok() )
     default_->add_action( "fire_blast,if=buff.heating_up.up" );
-
-  // Scorch — filler solo quando Heating Up e Hot Streak non attivi e mana basso
-  default_->add_action( "scorch,if=!buff.heating_up.up&&!buff.hot_streak.up&&mana.pct<30" );
 
   // Flamestrike / Blast Wave — AoE disabilitati in single-target: t.target_count non disponibile in SimC 1.60
 }
@@ -97,7 +95,7 @@ void frost_rotation( action_priority_list_t* default_, mage_t* m )
 }
 
 // ---------------------------------------------------------------------------
-// Arcane rotation: arcane_wrath (con AP/POM), arcane_missiles, arcane_blast
+// Arcane rotation: mana management, AP + AoW, AM channel, AB main cast
 // ---------------------------------------------------------------------------
 void arcane_rotation( action_priority_list_t* default_, mage_t* m )
 {
@@ -107,25 +105,23 @@ void arcane_rotation( action_priority_list_t* default_, mage_t* m )
   // Evocation — mana recovery quando <= 10%
   default_->add_action( "evocation,if=mana.pct<=10" );
 
-  // Arcane Power — +30% damage: usa quando buff attivo
+  // Arcane Power — +30% damage: usa quando CD disponibile
   if ( m->buff.talent_arcane_power.ok() )
     default_->add_action( "arcane_power,if=cooldown.arcane_power.up" );
 
-  // Arcane Wrath — quando Arcane Power buff attivo (instant con Presence of Mind)
-  if ( m->buff.talent_arcane_power.ok() )
-    default_->add_action( "arcane_wrath,if=buff.arcane_power.up" );
-
-  // Presence of Mind — annulla cast time: usa prima di Arcane Wrath
+  // Presence of Mind — annulla cast time: usa quando CD disponibile
+  // Prima di Arcane Wrath perché rende AoW istantaneo
   if ( m->buff.talent_presence_of_mind.ok() )
     default_->add_action( "presence_of_mind,if=cooldown.presence_of_mind.up" );
 
-  // Arcane Missiles — channel quando triggerato
+  // Arcane Missiles — channel quando triggerato (pronto)
   default_->add_action( "arcane_missiles" );
 
-  // Arcane Blast — main cast (sempre disponibile per il Mago, anche senza punti trait)
+  // Arcane Blast — main cast (sempre disponibile per il Mago)
   default_->add_action( "arcane_blast" );
 
-  // Arcane Wrath — filler quando Arcane Power non attivo
+  // Arcane Wrath — filler quando Arcane Power non attivo (istantaneo)
+  // Filler naturale: cast breve, damage decente
   default_->add_action( "arcane_wrath" );
 }
 

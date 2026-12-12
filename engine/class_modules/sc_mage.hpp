@@ -74,6 +74,7 @@ struct mage_t final : public player_t
     buff_t* winter_chill_debuff = nullptr; // Winter's Chill debuff on target
     player_talent_t talent_ignite;    // Ignite talent — grants the DoT mechanic
     double ignite_crit_amount = 0.0;  // fire damage amount for ignite DoT
+    action_t* ignite_spell_action = nullptr;  // persistent ignite spell (avoids dangling pointer in trigger_dot)
     int32_t consecutive_fire_crits = 0;  // Heating Up counter
     int32_t combustion_crit_count = 0;   // crits during Combustion buff
     int32_t fingers_of_frost_charges = 0;

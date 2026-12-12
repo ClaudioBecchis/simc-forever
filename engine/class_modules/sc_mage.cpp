@@ -505,8 +505,8 @@ struct pyroblast_t : public mage_spell_t
 
 // ---------------------------------------------------------------------------
 // Combustion — talento 11129, cooldown 180s
-// Aumenta il critico dei Fire spell del 10% per ogni Fire spell hit.
-// Si consuma dopo 3 Fire crits (non DoT).
+// Buff self-only: +10% crit fire su ogni hit, 3 stack, 15s durata.
+// E' un self-buff puro: non ha hit, non ha target, non consuma risorse.
 // ---------------------------------------------------------------------------
 struct combustion_t : public mage_spell_t
 {
@@ -514,7 +514,8 @@ struct combustion_t : public mage_spell_t
     mage_spell_t( "combustion", player, player->find_spell( 11129 ) )
   {
     parse_options( options_str );
-    harmful = false;
+    // Self-buff: nessun target necessario, nessun hit check
+    background = true;
   }
 
   void execute() override
@@ -528,8 +529,10 @@ struct combustion_t : public mage_spell_t
     // Resetta contatore critici all'attivazione
     p->buff.combustion_crit_count = 0;
 
-    // spell_t::execute() applica buff (15s, max 3 stacks) + avvia cooldown (180s)
-    spell_t::execute();
+    // Attiva il buff direttamente (nessun cast/hit)
+    // execute() senza chance: buff garantito al cooldown disponibile
+    if ( p->buff.combustion )
+      p->buff.combustion->execute();
   }
 
 };
@@ -1550,14 +1553,28 @@ struct ignite_spell_t : public spell_t
     trigger_gcd = 0_ms; // nessun GCD per un proc DoT
   }
 
-  double calculate_crit_damage_bonus( action_state_t* s ) const override
+  // Override di calculate_tick_amount: il danno del DoT è il fire damage del crit
+  // che lo ha attivato, diviso per il numero di tick della spell.
+  double calculate_tick_amount( action_state_t* state, double dot_multiplier ) const override
   {
-    // Il crit damage amount è già il valore totale (senza moltiplicatore critico)
-    // Restituiscilo così come è (nessun raddoppio da applicare).
     auto p = static_cast<mage_t*>( this->player );
-    s->result_total  = p->buff.ignite_crit_amount;
-    s->result_crit_bonus = 0.0;
-    return s->result_total;
+    double crit_amount = p->buff.ignite_crit_amount;
+    double amount = crit_amount;
+
+    // Il danno totale del DoT e' il fire damage del crit, suddiviso sui tick
+    // (rolling: un nuovo crit sovrascrive i tick rimanenti con il nuovo totale)
+    // Ignite WotLK: 8s duration / 2s tick = 4 tick — hardcodato per sicurezza
+    int tick_count = 4;
+
+    amount = crit_amount / tick_count;
+
+    // Arrotonda a 3 decimali come fa il motore SimC
+    amount = std::round( amount * 1000.0 ) * 0.001;
+    amount *= dot_multiplier;
+
+    state->result_raw = amount;
+    state->result_total = amount;
+    return amount;
   }
 };
 
@@ -1571,18 +1588,18 @@ void mage_t::apply_ignite( player_t* target )
   if ( !buff.talent_ignite.ok() )
     return;
 
-  // Trova la spell data per il DoT Ignite (412538)
-  const spell_data_t* ignite_sd = find_spell( 412538 );
-  if ( !ignite_sd )
+  // Usa la spell persistente creata in init_spells() — evita dangling pointer.
+  // execute() chiama trigger_dot() che salva dot->current_action = this.
+  // Se la spell fosse stack-allocata, verrebbe distrutta al ritorno e il
+  // pointer nel dot sarebbe dangling quando il DoT ticka.
+  if ( !buff.ignite_spell_action )
     return;
 
-  // Crea il DoT manualmente: ignite_spell_t gestisce il flow standard
-  ignite_spell_t ignite( this, "", ignite_sd );
-  ignite.set_target( target );
+  buff.ignite_spell_action->set_target( target );
 
   // Esegui la spell: per istantaneo, execute() chiama impact() subito,
   // che chiama trigger_dot() per creare e avviare il DoT.
-  ignite.execute();
+  buff.ignite_spell_action->execute();
 }
 
 action_t* mage_t::create_action( util::string_view name, util::string_view options_str )
