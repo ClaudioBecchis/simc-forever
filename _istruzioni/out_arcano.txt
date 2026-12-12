@@ -1,0 +1,113 @@
+SimulationCraft 160-01 for World of Warcraft 1.60.1.71346 Live (hotfix 2026-12-10/71346, git build mage-module 6889d4d)
+
+Simulating... ( iterations=3000, threads=16, target_error=0.000, max_time=180, vary_combat_length=0.20, optimal_raid=1, fight_style=None )
+
+Generating Baseline: 1/1 [....................] 41/3000 2129.560
+Generating Baseline: 1/1 [....................] 71/3000 2395.153
+Generating Baseline: 1/1 [>...................] 105/3000 2607.685
+Generating Baseline: 1/1 [>...................] 149/3000 2673.931
+Generating Baseline: 1/1 [>...................] 189/3000 2645.103
+Generating Baseline: 1/1 [>...................] 221/3000 2700.761
+Generating Baseline: 1/1 [=>..................] 253/3000 2750.526
+Generating Baseline: 1/1 [=>..................] 287/3000 2809.187
+Generating Baseline: 1/1 [=>..................] 319/3000 2831.147
+Generating Baseline: 1/1 [=>..................] 351/3000 2858.492
+Generating Baseline: 1/1 [==>.................] 383/3000 2877.449
+Generating Baseline: 1/1 [==>.................] 417/3000 2907.333
+Generating Baseline: 1/1 [==>.................] 449/3000 2925.493
+Generating Baseline: 1/1 [==>.................] 480/3000 2903.713
+Generating Baseline: 1/1 [==>.................] 521/3000 2901.977
+Generating Baseline: 1/1 [===>................] 552/3000 2906.952
+Generating Baseline: 1/1 [===>................] 585/3000 2921.448
+Generating Baseline: 1/1 [===>................] 619/3000 2932.204
+Generating Baseline: 1/1 [===>................] 652/3000 2940.943
+Generating Baseline: 1/1 [====>...............] 684/3000 2946.000
+Generating Baseline: 1/1 [====>...............] 716/3000 2951.886
+Generating Baseline: 1/1 [====>...............] 747/3000 2958.931
+Generating Baseline: 1/1 [====>...............] 793/3000 2951.625
+Generating Baseline: 1/1 [====>...............] 824/3000 2951.425
+Generating Baseline: 1/1 [=====>..............] 855/3000 2951.908
+Generating Baseline: 1/1 [=====>..............] 887/3000 2951.425
+Generating Baseline: 1/1 [=====>..............] 919/3000 2951.400
+Generating Baseline: 1/1 [=====>..............] 950/3000 2941.657
+Generating Baseline: 1/1 [======>.............] 980/3000 2938.298
+Generating Baseline: 1/1 [======>.............] 1012/3000 2939.345
+Generating Baseline: 1/1 [======>.............] 1042/3000 2932.515
+Generating Baseline: 1/1 [======>.............] 1072/3000 2925.700
+Generating Baseline: 1/1 [======>.............] 1115/3000 2915.527
+Generating Baseline: 1/1 [=======>............] 1160/3000 2910.676
+Generating Baseline: 1/1 [=======>............] 1191/3000 2899.673
+Generating Baseline: 1/1 [=======>............] 1225/3000 2901.600
+Generating Baseline: 1/1 [=======>............] 1258/3000 2907.342
+Generating Baseline: 1/1 [========>...........] 1288/3000 2904.040
+Generating Baseline: 1/1 [========>...........] 1318/3000 2898.875
+Generating Baseline: 1/1 [========>...........] 1352/3000 2903.581
+Generating Baseline: 1/1 [========>...........] 1384/3000 2904.653
+Generating Baseline: 1/1 [========>...........] 1414/3000 2902.251
+Generating Baseline: 1/1 [=========>..........] 1446/3000 2904.081
+Generating Baseline: 1/1 [=========>..........] 1478/3000 2904.235
+Generating Baseline: 1/1 [=========>..........] 1509/3000 2903.978
+Generating Baseline: 1/1 [=========>..........] 1541/3000 2904.461
+Generating Baseline: 1/1 [=========>..........] 1572/3000 2903.317
+Generating Baseline: 1/1 [==========>.........] 1602/3000 2899.820
+Generating Baseline: 1/1 [==========>.........] 1632/3000 2888.937
+Generating Baseline: 1/1 [==========>.........] 1670/3000 2875.946
+Generating Baseline: 1/1 [==========>.........] 1707/3000 2853.355
+Generating Baseline: 1/1 [===========>........] 1743/3000 2839.739
+Generating Baseline: 1/1 [===========>........] 1773/3000 2839.904
+Generating Baseline: 1/1 [===========>........] 1804/3000 2841.460
+Generating Baseline: 1/1 [===========>........] 1834/3000 2840.937
+Generating Baseline: 1/1 [===========>........] 1868/3000 2837.333
+Generating Baseline: 1/1 [============>.......] 1901/3000 2840.671
+Generating Baseline: 1/1 [============>.......] 1933/3000 2841.637
+Generating Baseline: 1/1 [============>.......] 1965/3000 2843.172
+Generating Baseline: 1/1 [============>.......] 2008/3000 2845.257
+Generating Baseline: 1/1 [=============>......] 2051/3000 2837.438
+Generating Baseline: 1/1 [=============>......] 2083/3000 2836.366
+Generating Baseline: 1/1 [=============>......] 2119/3000 2833.270
+Generating Baseline: 1/1 [=============>......] 2159/3000 2831.074
+Generating Baseline: 1/1 [==============>.....] 2193/3000 2834.388
+Generating Baseline: 1/1 [==============>.....] 2226/3000 2836.808
+Generating Baseline: 1/1 [==============>.....] 2258/3000 2838.327
+Generating Baseline: 1/1 [==============>.....] 2289/3000 2835.515
+Generating Baseline: 1/1 [==============>.....] 2319/3000 2833.528
+Generating Baseline: 1/1 [===============>....] 2354/3000 2836.856
+Generating Baseline: 1/1 [===============>....] 2395/3000 2835.818
+Generating Baseline: 1/1 [===============>....] 2428/3000 2836.618
+Generating Baseline: 1/1 [===============>....] 2459/3000 2836.824
+Generating Baseline: 1/1 [================>...] 2490/3000 2835.547
+Generating Baseline: 1/1 [================>...] 2523/3000 2837.734
+Generating Baseline: 1/1 [================>...] 2570/3000 2834.487
+Generating Baseline: 1/1 [================>...] 2602/3000 2834.171
+Generating Baseline: 1/1 [=================>..] 2642/3000 2834.852
+Generating Baseline: 1/1 [=================>..] 2673/3000 2828.830
+Generating Baseline: 1/1 [=================>..] 2707/3000 2828.806
+Generating Baseline: 1/1 [=================>..] 2738/3000 2828.442
+Generating Baseline: 1/1 [=================>..] 2770/3000 2827.685
+Generating Baseline: 1/1 [==================>.] 2803/3000 2827.392
+Generating Baseline: 1/1 [==================>.] 2841/3000 2824.321
+Generating Baseline: 1/1 [==================>.] 2871/3000 2822.023
+Generating Baseline: 1/1 [==================>.] 2903/3000 2814.734
+Generating Baseline: 1/1 [===================>] 2933/3000 2811.986
+Generating Baseline: 1/1 [===================>] 2968/3000 2811.722
+Generating Baseline: 1/1 [===================>] 3000/3000 2792.805
+Generating Baseline: 1/1 [===================>] 3000/3000 2792.190 67msec
+Merging data from thread-6 ...
+Merging data from thread-13 ...
+Merging data from thread-7 ...
+Merging data from thread-14 ...
+Merging data from thread-3 ...
+Merging data from thread-11 ...
+Merging data from thread-8 ...
+Merging data from thread-15 ...
+Merging data from thread-1 ...
+Merging data from thread-9 ...
+Merging data from thread-5 ...
+Merging data from thread-4 ...
+Merging data from thread-2 ...
+Merging data from thread-12 ...
+Merging data from thread-10 ...
+Analyzing actor data ...
+
+Generating reports...
+text report took 0.0004297 seconds.

@@ -1,0 +1,9 @@
+# Fire Mage lv60 — WoWSims preset DeepFire
+# Talenti: 0502052001001-55500001230133031-003
+
+mage="ProvaFuoco"
+level=60
+race=human
+spec=fire
+class_talents=all
+rotation=fire

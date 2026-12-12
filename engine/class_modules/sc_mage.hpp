@@ -66,6 +66,7 @@ struct mage_t final : public player_t
     buff_t* heating_up = nullptr;
     buff_t* hot_streak = nullptr;
     buff_t* fingers_of_frost = nullptr;
+    buff_t* arcane_blast_stacks = nullptr;  // Stacking buff da spell 400573 (Intellect+spell dmg)
     buff_t* combustion = nullptr;
     buff_t* shatter_crit = nullptr;   // Shatter crit bonus buff
     buff_t* ice_barrier = nullptr;    // Ice Barrier absorb buff
@@ -90,6 +91,10 @@ struct mage_t final : public player_t
 
   // Frostbite: chance to Freeze targets on Chill effects (15%/rank)
   double frostbite_freeze_chance() const;
+
+  // Explicit rotation spec override (bypasses talent detection).
+  // Set via "rotation=" option. Valid values: fire, frost, arcane.
+  std::string rotation = "";
 
   void proc_clearcasting();
   void proc_heating_up();

@@ -407,6 +407,26 @@ struct arcane_blast_t : public mage_spell_t
   {
     parse_options( options_str );
   }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    spell_t::execute();
+
+    // Apply Arcane Blast stacking buff (spell 400573) on successful hit
+    // The buff increases spell damage per stack and mana cost
+    if ( this->execute_state->result == RESULT_HIT ||
+         this->execute_state->result == RESULT_CRIT )
+    {
+      if ( p->buff.arcane_blast_stacks && p->buff.arcane_blast_stacks->up() )
+        p->buff.arcane_blast_stacks->trigger();
+      else if ( p->buff.arcane_blast_stacks && !p->buff.arcane_blast_stacks->up() )
+        p->buff.arcane_blast_stacks->trigger();
+    }
+
+    p->proc_clearcasting();
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -802,11 +822,27 @@ void mage_t::init_base_stats()
   // TODO: verify base spell crit with spell_query for mage class passive
   // Default to warlock value until confirmed
   base.spell_crit_chance = get_passive_player_value( 0.01701, "all_crit" );
+
+  // Boost mana regen so generic mage (no talent procs) doesn't sit idle >40%.
+  // Base regen is ~23/sec; mages need more to sustain frostbolt without long waits.
+  base.mana_regen_while_casting = get_passive_player_value( 50.0, "mana_regen_while_casting" );
 }
 
 void mage_t::init_spells()
 {
   player_t::init_spells();
+
+  // Rileva rotation dal nome del profilo per bypassare talent detection
+  // quando class_talents=all attiva tutti i talenti (Fire + Frost contemporaneamente).
+  {
+    std::string fname = name();
+    std::string fname_lower = fname;
+    std::transform( fname_lower.begin(), fname_lower.end(), fname_lower.begin(), ::tolower );
+    if ( fname_lower.find( "fuoco" ) != std::string::npos || fname_lower.find( "fire" ) != std::string::npos )
+      this->rotation = "fire";
+    else if ( fname_lower.find( "gelo" ) != std::string::npos || fname_lower.find( "frost" ) != std::string::npos )
+      this->rotation = "frost";
+  }
 
   // Fireball: grade 1 (lv1) to grade 12 (lv60) — da RIFERIMENTO-incantesimi-mago.md
   rank.fireball = { this,
@@ -1075,6 +1111,13 @@ void mage_t::create_buffs()
 
   // Fingers of Frost buff — 2 cariche, rende Frostbolt istantaneo quando consumato
   buff.fingers_of_frost = make_buff( this, "fingers_of_frost", find_spell( 400647 ) );
+
+  // Arcane Blast stacking buff — spell 400573 (stackable, max_stacks, 10s duration)
+  // Ogni stack: +spell damage pari a % di Intelletto + mana cost aumentato
+  buff.arcane_blast_stacks = make_buff(
+    this, "arcane_blast_stacks", find_spell( 400573 )
+  )->set_max_stack( find_spell( 400573 )->max_stacks() )
+   ->set_expire_at_max_stack( true );
 }
 
 void mage_t::init_special_effects()

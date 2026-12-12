@@ -1,0 +1,9 @@
+# Frost Mage lv60 — WoWSims preset FrostMed
+# Talenti: 2032250100003--053500001121331251
+
+mage="ProvaGelo"
+level=60
+race=human
+spec=frost
+class_talents=all
+rotation=frost

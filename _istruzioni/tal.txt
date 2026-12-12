@@ -1,0 +1,85 @@
+SimulationCraft 160-01 for World of Warcraft 1.60.1.71346 Live (hotfix 2026-12-10/71346, git build mage-module 6889d4d)
+
+Simulating... ( iterations=1, threads=16, target_error=0.000, max_time=180, vary_combat_length=0.20, optimal_raid=1, fight_style=None )
+
+Analyzing actor data ...
+
+Generating reports...
+
+DPS Ranking:
+     64 100.0%  Raid
+     64  100.0%  Arcano
+
+HPS Ranking:
+      0 100.0%%  Raid
+
+Player: Arcano human mage none 60
+  DPS=64.28201388888888 DPS-Error=0/0.00% DPS-Range=0/0.00%
+  DPR=1.5345838859416445 RPS-Out=41.888888888888886 RPS-In=26.726388888888888 Resource=mana Waiting=52.09277777777777 ApM=9.666666666666666
+  Talents: CAAAAAAAAAAAAAAAAAAAAAAAAAA
+  Core Stats:    strength=0|30(30)  agility=0|35(35)  stamina=0|45(45)  intellect=0|132(125)  spirit=0|132(120)  health=0|1765  mana=0|2913
+  Generic Stats: leech=0.00%|0.00%(0)  runspeed=0.00%|7.00%(0)
+  Spell Stats:   power=0|0(0)  hit=0.00%|0.00%(0)  crit=0.00%|7.92%(0)  haste=inf%|0.00%(0)  speed=inf%|0.00%  manareg=0|23(0)
+  Attack Stats:  power=0|0(0)  hit=0.00%|0.00%(0)  crit=0.00%|10.80%(0)  expertise=0.00%|0.00%(0)  haste=inf%|0.00%(0)  speed=inf%|0.00%
+  Defense Stats: armor=0|70(0) miss=0.00%|5.00%  dodge=0.00%|5.00%(0)  parry=0.00%|0.00%(0)  block=0.00%|0.00%(0) crit=0.00%|0.00%
+  Priorities (actions.precombat):
+    arcane_intellect
+  Priorities (actions.default):
+    presence_of_mind,if=cooldown.presence_of_mind.up/arcane_power,if=cooldown.arcane_power.up/frostbolt/arcane_explosion/arcane_missiles
+    evocation,if=mana.pct<30
+  Actions:
+    frostbolt             Count=  26.0|  6.820sec  DPE=445|100.00%  DPET=148  DPR=  2  pDPS=64  Miss=19.23%  Hit=   538|   538|   538  Crit=   807|   807|   807| 3.85%
+
+  Constant Buffs:
+    arcane_intellect/battle_shout/blessing_of_kings/blessing_of_might/blessing_of_wisdom/divine_spirit/grace_of_air/mark_of_the_wild/moonkin_aura
+    power_word_fortitude/strength_of_earth/trueshot_aura
+  Up-Times:
+      1.67% : Mana Cap                      
+  Gains:
+      2390.8 : Mana Regen         (mana)           (overflow=3.63%)
+      1400.0 : blessing_of_wisdom (mana)         
+  Waiting: 52.09%
+
+
+ *** Targets *** 
+
+Target: Fluffy_Pillow humanoid tank_dummy none 63
+  DTPS=64.28201388888887 DTPS-Error=0/0.00% DTPS-Range=0/0.00%
+
+  Core Stats:    strength=0|0(0)  agility=0|0(0)  stamina=0|0(0)  intellect=0|0(0)  spirit=0|0(0)  health=0|11570  mana=0|0
+  Generic Stats: leech=0.00%|0.00%(0)  runspeed=7.00%|7.00%(0)
+  Spell Stats:   power=0|0(0)  hit=0.00%|0.00%(0)  crit=0.00%|0.00%(0)  haste=0.00%|0.00%(0)  speed=0.00%|0.00%  manareg=0|0(0)
+  Attack Stats:  power=0|0(0)  hit=0.00%|0.00%(0)  crit=5.00%|5.00%(0)  expertise=0.00%|0.00%(0)  haste=0.00%|0.00%(0)  speed=0.00%|0.00%
+  Defense Stats: armor=471|3731(3731) miss=5.00%|5.00%  dodge=5.00%|5.00%(0)  parry=5.00%|5.00%(0)  block=0.00%|0.00%(0) crit=0.00%|0.00%
+  Priorities (actions.precombat):
+    snapshot_stats
+  Priorities (actions.default):
+
+  Actions:
+
+  Constant Buffs:
+    bleeding/curse_of_recklessness/curse_of_the_elements/faerie_fire/sunder_armor
+  Waiting:  0.00%
+
+
+Baseline Performance:
+  Networking    = enabled
+  RNG Engine    = xoshiro256+
+  Iterations    = 1 (1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+  TotalEvents   = 2004
+  MaxEventQueue = 9
+  TargetHealth  = 11571
+  SimSeconds    = 180.000
+  CpuSeconds    = 0
+  WallSeconds   = 0.0155918
+  InitSeconds   = 0.0152063
+  MergeSeconds  = 0
+  AnalyzeSeconds= 3.47e-05
+  SpeedUp       = inf
+  EndTime       = 2026-12-10 21:06:15+0100
+
+
+Waiting:
+    52.09% : Arcano
+
+text report took 0.0010317 seconds.

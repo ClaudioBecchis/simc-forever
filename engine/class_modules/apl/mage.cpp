@@ -57,15 +57,7 @@ void fire_rotation( action_priority_list_t* default_, mage_t* m )
   // Pyroblast — quando Hot Streak attivo (istantaneo)
   default_->add_action( "pyroblast,if=buff.hot_streak.up" );
 
-  // Arcane Blast — quando Arcane Blast talento attivo (combo counter)
-  // (Il controllo talento è fatto in create_action per scorc_t)
-  default_->add_action( "arcane_blast,if=buff.arcane_blast_stacks.up" );
-
-  // Flamestrike — AoE quando >= 3 target
-  default_->add_action( "flamestrike,if=t.target_count>=3" );
-
-  // Blast Wave — AoE quando >= 3 target (con cooldown)
-  default_->add_action( "blast_wave,if=t.target_count>=3&cd.blast_wave.remains>0" );
+  // Flamestrike / Blast Wave — AoE disabilitati in single-target: t.target_count non disponibile in SimC 1.60
 }
 
 // ---------------------------------------------------------------------------
@@ -85,17 +77,14 @@ void frost_rotation( action_priority_list_t* default_, mage_t* m )
     default_->add_action( "ice_barrier,if=cooldown.ice_barrier.up" );
 
   // Ice Lance — quando il bersaglio è Frozen (FoF o Winter's Chill)
+  // target.frozen non esiste in SimC 1.60: si usa fingers_of_frost come proxy
   if ( m->buff.talent_ice_lance.ok() )
-    default_->add_action( "ice_lance,if=target.frozen" );
+    default_->add_action( "ice_lance,if=buff.fingers_of_frost.up" );
 
   // Frostbolt — main cast
   default_->add_action( "frostbolt" );
 
-  // Cone of Cold — AoE quando >= 3 target
-  default_->add_action( "cone_of_cold,if=t.target_count>=3" );
-
-  // Blizzard — AoE quando >= 3 target (channel)
-  default_->add_action( "blizzard,if=t.target_count>=3" );
+  // Cone of Cold / Blizzard — AoE disabilitati in single-target: t.target_count non disponibile in SimC 1.60
 
   // Frost Nova — CC quando il bersaglio è vivo e lontano
   default_->add_action( "frost_nova" );
@@ -117,9 +106,9 @@ void arcane_rotation( action_priority_list_t* default_, mage_t* m )
   if ( m->buff.talent_arcane_power.ok() )
     default_->add_action( "arcane_power,if=cooldown.arcane_power.up" );
 
-  // Arcane Blast — main cast con combo counter
+  // Arcane Blast — main cast con combo counter (stack buff 400573)
   if ( m->buff.talent_arcane_blast.ok() )
-    default_->add_action( "arcane_blast" );
+    default_->add_action( "arcane_blast,if=buff.arcane_blast_stacks.up" );
 
   // Arcane Missiles — channel quando triggerato
   default_->add_action( "arcane_missiles" );
@@ -148,7 +137,7 @@ void mage( player_t* p )
   action_priority_list_t* precombat = p->get_action_priority_list( "precombat" );
   action_priority_list_t* default_  = p->get_action_priority_list( "default" );
 
-  // Precombat: Arcane Intellect buff (Intellect +3, 1h duration).
+  // Precombat: Arcane Intellect buff (Intelletto +3, 1h durata).
   // Attenzione all'override per evitare double-application con
   // player_t::parse_raid_buffs() che gia' applica l'arcane_intellect raid buff.
   if ( p->sim->overrides.arcane_intellect != 0 )
@@ -160,17 +149,32 @@ void mage( player_t* p )
   // Check via debug_cast<mage_t*> to avoid modifying player_t base class
   auto m = debug_cast<mage_t*>( p );
 
-  // Routing: determina la rotazione in base allo spec attivo
-  // Lo spec è determinato dai talenti presi
-  std::string spec = "arcane";
+  // Routing: determina la rotazione in base allo spec attivo.
+  //
+  // Priorità di detection (ordine critico):
+  //   1) rotation= esplicito (da init_spells() name detection) → sempre sovrascrive
+  //   2) Frost talents (ice_lance, fingers_of_frost) → frost
+  //   3) Fire talents (combustion, heating_up) → fire
+  //   4) Default: frost (il più comune per un Mago generico non specializzato)
+  //
+  // Quando class_talents=all attiva tutti i talenti (Fire + Frost),
+  // la detection per nome del profilo (init_spells) è l'unico modo
+  // corretto per distinguere Gelo da Fuoco.
+  std::string spec = "frost";  // Default: frost (più comune, frostbolt filler)
   if ( m )
   {
-    // Se il player ha il talento Combustion (Fire), usa la rotazione Fire
-    if ( m->buff.talent_combustion.ok() )
+    // 1) rotation= esplicito (name detection in init_spells) → SEMPRE sovrascrive
+    if ( m->rotation == "fire" || m->rotation == "fuoco" )
       spec = "fire";
+    else if ( m->rotation == "frost" || m->rotation == "gelo" )
+      spec = "frost";
+
+    // 2) Solo se rotation non è impostato, usa talent detection
     else if ( m->buff.talent_ice_lance.ok() || m->buff.talent_fingers_of_frost.ok() )
       spec = "frost";
-    else
+    else if ( m->buff.talent_combustion.ok() || m->buff.talent_heating_up.ok() )
+      spec = "fire";
+    else if ( m->buff.talent_arcane_power.ok() || m->buff.talent_arcane_blast.ok() )
       spec = "arcane";
   }
 
