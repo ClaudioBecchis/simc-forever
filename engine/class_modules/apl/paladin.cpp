@@ -75,6 +75,23 @@ void paladin( player_t* p )
     return;
   }
 
+  // Holy (Holy Shock talent, no Seal of Command): no seal is cast, so there is no Judgement. Holy Shock on cooldown,
+  // then the spells castable on the target. WoWSims has no Holy APL file to follow; this is built from the actions
+  // of this module only.
+  if ( p->find_talent_spell( talent_tree::CLASS, "Holy Shock" )->ok() )
+  {
+    default_->add_action( "auto_attack" );
+    default_->add_action( "holy_shock" );
+    default_->add_action( "consecration" );
+    default_->add_action( "holy_strike" );
+    default_->add_action( "hammer_of_wrath,if=target.health.pct<=20" );
+    default_->add_action( "exorcism" );
+    default_->add_action( "holy_wrath" );
+    default_->add_action( "holy_light,if=target.health.deficit>=crit_heal" );
+    default_->add_action( "flash_of_light,if=target.health.deficit>=crit_heal" );
+    return;
+  }
+
   // Protection (Holy Shield talent): order of the WoWSims protection default APL. Seal of Fury
   // stands in for the Seal of the Crusader of that APL, which the module does not implement.
   if ( p->find_talent_spell( talent_tree::CLASS, "Holy Shield" )->ok() )
