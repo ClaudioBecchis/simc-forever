@@ -18,6 +18,14 @@ struct rogue_td_t : public actor_target_data_t
   // Combo points belong to the target they were generated on
   int combo_points = 0;
 
+  struct debuffs_t
+  {
+    buff_t* hemorrhage   = nullptr;  // Hemorrhage (16511): +% damage from the caster's Rupture and Garrote
+    buff_t* expose_armor = nullptr;  // Expose Armor (8647): armor reduction per combo point
+  } debuffs;
+  // Armor removed by the current Expose Armor (90 per combo point, spell 8647 effect 1)
+  double expose_armor_reduction = 0.0;
+
   rogue_td_t( player_t& target, rogue_t& p );
 };
 
@@ -61,6 +69,14 @@ struct rogue_t final : public parse_player_effects_t
   int combo_points( player_t* t ) const;
   void gain_combo_points( player_t* t, int amount, gain_t* g );
   void spend_combo_points( player_t* t, gain_t* g );
+
+  // Relentless Strikes: each finisher point restores energy with a chance (rank * 4%, spell 14179)
+  void relentless_strikes_proc( int points );
+  // Cold Blood is consumed by the first affected ability (sc_rogue.cpp: cold_blood_consume)
+  void consume_cold_blood();
+  double cold_blood_crit_bonus   = 0.0;  // spell 14177 effect 1 (100%)
+  double hemorrhage_damage_bonus = 0.0;  // spell 16511 effect 3 (40%)
+  double expose_armor_per_point  = 0.0;  // spell 8647 effect 1 (-90 armor per combo point)
 
   target_specific_t<rogue_td_t> target_data;
   rogue_td_t* get_target_data( player_t* target ) const override
@@ -161,6 +177,9 @@ struct rogue_t final : public parse_player_effects_t
   {
     buff_t* slice_and_dice   = nullptr;
     buff_t* adrenaline_rush  = nullptr;
+    buff_t* cold_blood       = nullptr;
+    buff_t* blade_flurry     = nullptr;
+    buff_t* ghostly_strike   = nullptr;  // next Garrote / Ambush does not need Stealth (spell 1329326)
   } buff;
 
   struct
@@ -175,6 +194,10 @@ struct rogue_t final : public parse_player_effects_t
 
 rogue_td_t::rogue_td_t( player_t& target, rogue_t& p ) : actor_target_data_t( &target, &p )
 {
+  if ( p.talent.hemorrhage.ok() )
+    debuffs.hemorrhage = make_buff( *this, "hemorrhage", p.find_spell( 16511 ) );
+
+  debuffs.expose_armor = make_buff( *this, "expose_armor", p.find_spell( 8647 ) );
 }
 
 template <class Base>
@@ -215,7 +238,49 @@ struct rogue_action_t : public parse_action_effects_t<Base>
     return ab::create_expression( name );
   }
 
+  // Cold Blood: +100% crit chance for the abilities flagged cold_blood_bonus
+  double composite_crit_chance() const override
+  {
+    double c = ab::composite_crit_chance();
+    if ( cold_blood_bonus && p()->buff.cold_blood && p()->buff.cold_blood->check() )
+      c += p()->cold_blood_crit_bonus;
+    return c;
+  }
+
+  // The flagged ability ends Cold Blood once it has executed (Mutilate ends it after its two hits)
+  void execute() override
+  {
+    ab::execute();
+
+    if ( cold_blood_consume )
+      p()->consume_cold_blood();
+  }
+
+  // Hemorrhage: Rupture (and Garrote) damage is increased while the target carries the debuff
+  double composite_target_multiplier( player_t* t ) const override
+  {
+    double m = ab::composite_target_multiplier( t );
+    if ( hemorrhage_affected && p()->get_target_data( t )->debuffs.hemorrhage &&
+         p()->get_target_data( t )->debuffs.hemorrhage->check() )
+      m *= 1.0 + p()->hemorrhage_damage_bonus;
+    return m;
+  }
+
+  // Expose Armor: the armor removed from the target is also removed from the armor used for mitigation
+  double composite_target_armor( const action_state_t* s ) const override
+  {
+    double a  = ab::composite_target_armor( s );
+    auto   td = p()->get_target_data( s->target );
+    if ( td->debuffs.expose_armor && td->debuffs.expose_armor->check() )
+      a = std::max( 0.0, a - td->expose_armor_reduction );
+    return a;
+  }
+
   // TODO: Verify if we need to put the Energy refund back here
+
+  bool cold_blood_bonus   = false;  // +100% crit while Cold Blood is up (set by the constructors)
+  bool cold_blood_consume = false;  // ends Cold Blood on execute
+  bool hemorrhage_affected = false; // Rupture and Garrote take the Hemorrhage bonus
 
 protected:
   /// typedef for rogue_action_t<action_base_t>
@@ -272,11 +337,16 @@ struct rogue_combo_attack_t : public rogue_attack_t
       rogue_attack_t::consume_resource();
 
       p()->spend_combo_points( target, gain );
+
+      if ( finisher )
+        p()->relentless_strikes_proc( combo_points );
     }
   }
 
 protected:
   int combo_points = 0;
+  // Finishers trigger Relentless Strikes for each point they spend
+  bool finisher = false;
 };
 
 // Abilities
@@ -301,6 +371,8 @@ struct sinister_strike_t : public rogue_attack_t
     : rogue_attack_t( "sinister_strike", player, player->rank.sinister_strike.find_rank()->spell() )
   {
     parse_options( options_str );
+    cold_blood_bonus   = true;
+    cold_blood_consume = true;
   }
 };
 
@@ -310,6 +382,8 @@ struct backstab_t : public rogue_attack_t
     : rogue_attack_t( "backstab", player, player->rank.backstab.find_rank()->spell() )
   {
     parse_options( options_str );
+    cold_blood_bonus   = true;
+    cold_blood_consume = true;
   }
 
   bool ready() override
@@ -327,6 +401,9 @@ struct eviscerate_t : public rogue_combo_attack_t
 
     amount_delta           = 0.0;  // combo point damage is flat so we handle spread in base_da_min/max
     spell_power_mod.direct = 0.0;  // nullify the 1 from spell data
+    finisher               = true;
+    cold_blood_bonus       = true;
+    cold_blood_consume     = true;
   }
 
   double cp_bonus() const
@@ -361,7 +438,8 @@ struct slice_and_dice_t : public rogue_combo_attack_t
     : rogue_combo_attack_t( "slice_and_dice", player, player->rank.slice_and_dice.find_rank()->spell() )
   {
     parse_options( options_str );
-    harmful = false;
+    harmful  = false;
+    finisher = true;
   }
 
   timespan_t get_triggered_duration( const int cp )
@@ -384,6 +462,8 @@ struct rupture_t : public rogue_combo_attack_t
     : rogue_combo_attack_t( "rupture", player, player->rank.rupture.find_rank()->spell() )
   {
     parse_options( options_str );
+    finisher            = true;
+    hemorrhage_affected = true;
   }
 
   // Spell description (Rupture rank 2, id 8639): lasts 6 s + 2 s per combo point
@@ -405,8 +485,9 @@ struct mutilate_hit_t : public rogue_attack_t
   mutilate_hit_t( rogue_t* player, std::string_view n, unsigned spell_id, weapon_t* w )
     : rogue_attack_t( n, player, player->find_spell( spell_id ) )
   {
-    background = true;
-    weapon     = w;
+    background         = true;
+    weapon             = w;
+    cold_blood_bonus   = true;
   }
 };
 
@@ -426,6 +507,7 @@ struct mutilate_t : public rogue_attack_t
     oh_hit = new mutilate_hit_t( player, "mutilate_oh", 399961, &player->equipped_weapons[ SLOT_OFF_HAND ] );
     add_child( mh_hit );
     add_child( oh_hit );
+    cold_blood_bonus = true;
   }
 
   void execute() override
@@ -437,6 +519,9 @@ struct mutilate_t : public rogue_attack_t
       mh_hit->execute();
       oh_hit->execute();
     }
+
+    // Cold Blood covers both hits and ends with the cast (WoWSims: ends on the MH melee cast)
+    p()->consume_cold_blood();
   }
 };
 
@@ -446,8 +531,14 @@ struct hemorrhage_t : public rogue_attack_t
     : rogue_attack_t( "hemorrhage", player, player->find_spell( 16511 ) )
   {
     parse_options( options_str );
+  }
 
-    // TODO: Ingame test needed -- Hemorrhage debuff (effect 3, +40% Rupture damage taken from the caster) is not modelled
+  void impact( action_state_t* s ) override
+  {
+    rogue_attack_t::impact( s );
+
+    if ( result_is_hit( s->result ) )
+      p()->get_target_data( s->target )->debuffs.hemorrhage->trigger();
   }
 };
 
@@ -457,6 +548,95 @@ struct ghostly_strike_t : public rogue_attack_t
     : rogue_attack_t( "ghostly_strike", player, player->find_spell( 14278 ) )
   {
     parse_options( options_str );
+  }
+
+  void execute() override
+  {
+    rogue_attack_t::execute();
+
+    p()->buff.ghostly_strike->trigger();
+  }
+};
+
+// Garrote: needs Stealth or the Ghostly Strike aura (WoWSims: next Ambush or Garrote needs no Stealth),
+// and to be behind the target unless Dirty Deeds is known. Stealth itself is not modelled.
+struct garrote_t : public rogue_attack_t
+{
+  garrote_t( rogue_t* player, util::string_view options_str )
+    : rogue_attack_t( "garrote", player, player->find_spell( 11290 ) )
+  {
+    parse_options( options_str );
+    hemorrhage_affected = true;
+  }
+
+  bool ready() override
+  {
+    if ( !p()->buff.ghostly_strike->check() )
+      return false;
+
+    if ( p()->position() != POSITION_BACK && !p()->talent.dirty_deeds.ok() )
+      return false;
+
+    return rogue_attack_t::ready();
+  }
+
+  void execute() override
+  {
+    rogue_attack_t::execute();
+
+    p()->buff.ghostly_strike->expire();
+  }
+};
+
+// Ambush: needs a dagger in the main hand, the Ghostly Strike aura (no Stealth model) and to be behind the target
+struct ambush_t : public rogue_attack_t
+{
+  ambush_t( rogue_t* player, util::string_view options_str )
+    : rogue_attack_t( "ambush", player, player->find_spell( 11269 ) )
+  {
+    parse_options( options_str );
+    cold_blood_bonus   = true;
+    cold_blood_consume = true;
+  }
+
+  bool ready() override
+  {
+    if ( !p()->buff.ghostly_strike->check() )
+      return false;
+
+    if ( p()->position() != POSITION_BACK )
+      return false;
+
+    return rogue_attack_t::ready();
+  }
+
+  void execute() override
+  {
+    rogue_attack_t::execute();
+
+    p()->buff.ghostly_strike->expire();
+  }
+};
+
+struct expose_armor_t : public rogue_combo_attack_t
+{
+  expose_armor_t( rogue_t* player, util::string_view options_str )
+    : rogue_combo_attack_t( "expose_armor", player, player->find_spell( 8647 ) )
+  {
+    parse_options( options_str );
+    finisher = true;
+  }
+
+  void impact( action_state_t* s ) override
+  {
+    rogue_combo_attack_t::impact( s );
+
+    if ( result_is_hit( s->result ) )
+    {
+      auto td = p()->get_target_data( s->target );
+      td->expose_armor_reduction = -p()->expose_armor_per_point * combo_points;
+      td->debuffs.expose_armor->trigger();
+    }
   }
 };
 
@@ -474,6 +654,41 @@ struct adrenaline_rush_t : public rogue_spell_t
     rogue_spell_t::execute();
 
     p()->buff.adrenaline_rush->trigger();
+  }
+};
+
+struct cold_blood_t : public rogue_spell_t
+{
+  cold_blood_t( rogue_t* player, util::string_view options_str )
+    : rogue_spell_t( "cold_blood", player, player->find_spell( 14177 ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    rogue_spell_t::execute();
+
+    p()->buff.cold_blood->trigger();
+  }
+};
+
+// Blade Flurry: melee attack speed (spell 13877, effect 1). The second-target cleave is not modelled (single target).
+struct blade_flurry_t : public rogue_spell_t
+{
+  blade_flurry_t( rogue_t* player, util::string_view options_str )
+    : rogue_spell_t( "blade_flurry", player, player->find_spell( 13877 ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    rogue_spell_t::execute();
+
+    p()->buff.blade_flurry->trigger();
   }
 };
 
@@ -512,6 +727,19 @@ void rogue_t::create_buffs()
     buff.adrenaline_rush = make_buff( this, "adrenaline_rush", find_spell( 13750 ) );
     parse_effects( buff.adrenaline_rush );
   }
+
+  // Cold Blood: infinite aura, consumed by the next affected ability
+  if ( talent.cold_blood.ok() )
+    buff.cold_blood = make_buff( this, "cold_blood", find_spell( 14177 ) );
+
+  if ( talent.blade_flurry.ok() )
+  {
+    buff.blade_flurry = make_buff( this, "blade_flurry", find_spell( 13877 ) );
+    parse_effects( buff.blade_flurry );
+  }
+
+  if ( talent.ghostly_strike.ok() )
+    buff.ghostly_strike = make_buff( this, "ghostly_strike", find_spell( 1329326 ) );
 
   parse_player_effects_t::create_buffs();
 }
@@ -635,6 +863,11 @@ void rogue_t::init_spells()
 
   // Improved Slice and Dice applies to the total duration, not the base duration
   deregister_passive_spell( talent.improved_slice_and_dice );
+
+  // Values from spell data (see the comments on the members)
+  cold_blood_crit_bonus   = find_spell( 14177 )->effectN( 1 ).percent();
+  hemorrhage_damage_bonus = find_spell( 16511 )->effectN( 3 ).percent();
+  expose_armor_per_point  = find_spell( 8647 )->effectN( 1 ).pp_combo_points();
 }
 
 action_t* rogue_t::create_action( util::string_view name, util::string_view options_str )
@@ -665,6 +898,16 @@ action_t* rogue_t::create_action( util::string_view name, util::string_view opti
     return new ghostly_strike_t( this, options_str );
   if ( name == "adrenaline_rush" && talent.adrenaline_rush.ok() )
     return new adrenaline_rush_t( this, options_str );
+  if ( name == "cold_blood" && talent.cold_blood.ok() )
+    return new cold_blood_t( this, options_str );
+  if ( name == "blade_flurry" && talent.blade_flurry.ok() )
+    return new blade_flurry_t( this, options_str );
+  if ( name == "garrote" && talent.ghostly_strike.ok() )
+    return new garrote_t( this, options_str );
+  if ( name == "ambush" && talent.ghostly_strike.ok() )
+    return new ambush_t( this, options_str );
+  if ( name == "expose_armor" )
+    return new expose_armor_t( this, options_str );
 
   return parse_player_effects_t::create_action( name, options_str );
 }
@@ -686,7 +929,8 @@ void rogue_t::init_action_list()
     spec = "subtlety";
 
   clear_action_priority_lists();
-  rogue_apl::rogue( this, spec, talent.adrenaline_rush.ok(), talent.ghostly_strike.ok() );
+  rogue_apl::rogue( this, spec, talent.adrenaline_rush.ok(), talent.ghostly_strike.ok(), talent.cold_blood.ok(),
+                    talent.blade_flurry.ok() );
   use_default_action_list = true;
   parse_player_effects_t::init_action_list();
 }
@@ -728,6 +972,24 @@ void rogue_t::spend_combo_points( player_t* t, gain_t* g )
 
   resource_loss( RESOURCE_COMBO_POINT, td->combo_points, g );
   td->combo_points = 0;
+}
+
+// Relentless Strikes (spell 14179): chance per point = rank * 4% (effect 1 values 4/8/12/16/20),
+// restores 25 energy (trigger spell 14181, effect 1). The chance is per point, as in WoWSims.
+void rogue_t::relentless_strikes_proc( int points )
+{
+  if ( !talent.relentless_strikes.ok() || points <= 0 )
+    return;
+
+  const double chance_per_point = 0.04 * talent.relentless_strikes.rank();
+  if ( sim->rng().roll( chance_per_point * points ) )
+    resource_gain( RESOURCE_ENERGY, find_spell( 14181 )->effectN( 1 ).base_value(), get_gain( "relentless_strikes" ) );
+}
+
+void rogue_t::consume_cold_blood()
+{
+  if ( buff.cold_blood && buff.cold_blood->check() )
+    buff.cold_blood->expire();
 }
 
 // ROGUE MODULE INTERFACE ===================================================

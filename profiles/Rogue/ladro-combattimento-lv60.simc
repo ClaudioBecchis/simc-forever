@@ -1,9 +1,25 @@
 # Ladro Combattimento lv60 - preset WoWSims "Combat SS" (talenti WoWSims: 00530320201-3200132202012321551)
 # Talenti tradotti in Entry:rank di SimC Forever (spell_query=talent.class=rogue), ordine per colonna
-# Armi: pugnali (Vorpal Dagger 15245 main, Ebon Shiv 7947 off), dai dati item_data.inc
+# Equipaggiamento: set WoWSims "sinister" (ui/specs/rogue/dps/gear_sets/sinister.gear.json), id da engine/dbc/generated/item_data.inc
+# Armi: Persuader 22384 (main, mazza) e Flurry Axe 871 (off, ascia). Nessun encantamento (WoWSims li ha; non modellati qui).
 rogue="LadroCombattimento"
 level=60
 race=human
 class_talents=130451:5/130450:3/130468:3/130449:2/130445:2/130444:1/130437:3/130470:2/130467:1/130466:3/130461:2/130465:2/130488:2/133482:1/130455:2/130459:3/141297:2/130457:1/130456:5/130469:5/130453:1
-main_hand=,id=15245
-off_hand=,id=7947
+head=,id=226829
+neck=,id=15411
+shoulders=,id=226826
+back=,id=272414
+chest=,id=252483
+wrists=,id=226830
+hands=,id=15063
+waist=,id=272395
+legs=,id=15062
+feet=,id=226831
+finger1=,id=19325
+finger2=,id=272408
+trinket1=,id=11815
+trinket2=,id=22321
+main_hand=,id=22384
+off_hand=,id=871
+ranged=,id=18323
