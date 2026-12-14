@@ -45,14 +45,20 @@ void warlock( player_t* p )
   const bool demonology  = !affliction && p->find_talent_spell( talent_tree::CLASS, "Demonic Brand" ).ok();
   const bool destruction = !affliction && !demonology;
 
+  // Orc racial, first as in WoWSims (cooldowns are used at once). WoWSims builds all run Orc.
+  if ( p->race == RACE_ORC )
+    default_->add_action( "blood_fury" );
+
   // Common to every spec: the assigned curse is Curse of the Elements in WoWSims.
   default_->add_action( "curse_of_the_elements,if=!debuff.curse_of_the_elements.up" );
-  default_->add_action( "bane_of_doom,if=!ticking" );
 
   if ( affliction )
   {
-    default_->add_action( "corruption,if=!ticking|remains<2" );
+    // WoWSims Aff: Doom only on several targets, so none on this single-target APL.
+    if ( p->find_talent_spell( talent_tree::CLASS, "Amplify Curse" ).ok() )
+      default_->add_action( "amplify_curse,if=!dot.bane_of_agony.ticking" );
     default_->add_action( "bane_of_agony,if=!ticking|remains<2" );
+    default_->add_action( "corruption,if=!ticking|remains<2" );
     if ( p->find_talent_spell( talent_tree::CLASS, "Siphon Life" ).ok() )
       default_->add_action( "siphon_life,if=!ticking|remains<2" );
     default_->add_action( "death_coil" );
@@ -61,14 +67,17 @@ void warlock( player_t* p )
   }
   else if ( demonology )
   {
+    // WoWSims Demo: Doom, DoTs, then Searing Pain as the filler (it brands the target for the pet).
+    default_->add_action( "bane_of_doom,if=!ticking" );
     default_->add_action( "immolate,if=!ticking|remains<2" );
     default_->add_action( "corruption,if=!ticking|remains<2" );
     default_->add_action( "bane_of_agony,if=!ticking|remains<2" );
-    default_->add_action( "life_tap,if=mana.pct<30" );
-    default_->add_action( "shadow_bolt" );
+    default_->add_action( "life_tap,if=mana.pct<35" );
+    default_->add_action( "searing_pain" );
   }
   else if ( destruction )
   {
+    default_->add_action( "bane_of_doom,if=!ticking" );
     if ( p->find_talent_spell( talent_tree::CLASS, "Conflagrate" ).ok() )
       default_->add_action( "conflagrate,if=dot.immolate.ticking" );
     if ( p->find_talent_spell( talent_tree::CLASS, "Shadowburn" ).ok() )
@@ -77,7 +86,7 @@ void warlock( player_t* p )
     default_->add_action( "immolate,if=!ticking|remains<2" );
     default_->add_action( "corruption,if=!ticking|remains<2" );
     default_->add_action( "bane_of_agony,if=!ticking|remains<2" );
-    default_->add_action( "life_tap,if=mana.pct<30" );
+    default_->add_action( "life_tap,if=mana.pct<35" );
     if ( p->find_talent_spell( talent_tree::CLASS, "Incinerate" ).ok() )
       default_->add_action( "incinerate" );
     else

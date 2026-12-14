@@ -1,7 +1,25 @@
 # Distruzione: build WoWSims Destro, talentsString 2550002013--0050355103101351
-# Profilo lv60 per il modulo Stregone (sc_warlock.cpp). Nessun equipaggiamento: confronto relativo tra specializzazioni.
+# Profilo lv60 per il modulo Stregone (sc_warlock.cpp). Equipaggiamento: set WoWSims (ID oggetto, senza enchant). Razza Orc come in WoWSims (Blood Fury).
 warlock="Stregone_Destruction"
 level=60
-race=undead
+race=orc
 spec=destruction
 class_talents=130604:1/130605:5/130606:1/130607:3/130609:3/130610:1/130613:5/130614:1/130616:5/130617:3/130618:5/130646:1/130647:3/130649:2/130651:2/130654:5/130655:5
+
+# Gear: set WoWSims destro (ID oggetto, senza enchant)
+head=,id=22267
+neck=,id=22403
+shoulder=,id=18681
+back=,id=272411
+chest=,id=14153
+wrist=,id=18497
+hands=,id=14146
+waist=,id=18405
+legs=,id=13170
+feet=,id=11822
+finger1=,id=272406
+finger2=,id=22339
+trinket1=,id=13968
+trinket2=,id=272438
+main_hand=,id=13937
+ranged=,id=13938

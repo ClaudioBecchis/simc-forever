@@ -1,7 +1,25 @@
 # Demonologia: build WoWSims Demo (Fire Brand), talentsString 011-0305003201220301351-0050055003
-# Profilo lv60 per il modulo Stregone (sc_warlock.cpp). Nessun equipaggiamento: confronto relativo tra specializzazioni.
+# Profilo lv60 per il modulo Stregone (sc_warlock.cpp). Equipaggiamento: set WoWSims (ID oggetto, senza enchant). Razza Orc come in WoWSims (Blood Fury).
 warlock="Stregone_Demonology"
 level=60
-race=undead
+race=orc
 spec=demonology
 class_talents=130609:3/130613:5/130616:5/130618:5/130620:1/130621:5/130622:1/130623:3/130626:3/130627:2/130628:2/130629:2/130630:1/130633:3/130636:5/130638:3/130654:1/130655:1
+
+# Gear: set WoWSims demo_fire_brand (ID oggetto, senza enchant)
+head=,id=22267
+neck=,id=22403
+shoulder=,id=18681
+back=,id=272411
+chest=,id=14153
+wrist=,id=18497
+hands=,id=226911
+waist=,id=18405
+legs=,id=13170
+feet=,id=11822
+finger1=,id=272406
+finger2=,id=22339
+trinket1=,id=18467
+trinket2=,id=13968
+main_hand=,id=13937
+ranged=,id=13938
