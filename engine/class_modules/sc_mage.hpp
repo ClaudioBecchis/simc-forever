@@ -90,6 +90,7 @@ struct mage_t final : public player_t
     player_talent_t talent_shatter;
     player_talent_t talent_improved_scorch;
     player_talent_t talent_ice_shock;
+    player_talent_t talent_fire_power;  // 11124: +1/2/3% danno di fuoco per effetto di fuoco sul bersaglio (max 4)
     buff_t* clearcasting = nullptr;
     buff_t* presence_of_mind = nullptr;
     buff_t* arcane_power = nullptr;
@@ -154,6 +155,7 @@ struct mage_t final : public player_t
   void apply_ignite( player_t* target, double crit_amount );
   void fire_damage_impact( action_t* a, action_state_t* s );
   double combustion_crit_bonus() const;
+  double fire_power_multiplier( player_t* target ) const;
   double heating_up_cast_multiplier() const;
 
   void apply_frostbite_debuff( player_t* target );

@@ -113,6 +113,8 @@ public:
     auto td = p()->get_target_data( t );
     if ( dbc::is_school( this->get_school(), SCHOOL_FIRE ) && td->debuff.fire_vulnerability && td->debuff.fire_vulnerability->check() )
       m *= 1.0 + td->debuff.fire_vulnerability->check() * td->debuff.fire_vulnerability->data().effectN( 1 ).percent();
+    if ( dbc::is_school( this->get_school(), SCHOOL_FIRE ) )
+      m *= p()->fire_power_multiplier( t );
     if ( this->name_str == "cone_of_cold" && td->debuff.winters_chill && td->debuff.winters_chill->check() )
       m *= 1.0 + td->debuff.winters_chill->data().effectN( 1 ).percent();
     return m;
@@ -1372,6 +1374,7 @@ void mage_t::init_spells()
   buff.talent_improved_scorch = find_talent_spell( talent_tree::CLASS, 11095 );
   buff.talent_missile_barrage = find_talent_spell( talent_tree::CLASS, 400588 );
   buff.talent_shatter = find_talent_spell( talent_tree::CLASS, 11170 );
+  buff.talent_fire_power = find_talent_spell( talent_tree::CLASS, 11124 );
 
   // Talenti rilevati con successo
 
@@ -1844,6 +1847,29 @@ double mage_t::combustion_crit_bonus() const
   if ( !buff.combustion_active )
     return 0.0;
   return 0.10 * buff.combustion_stacks;
+}
+
+// Fire Power (11124, effect 1 = 1/2/3 per rank, entrambi gli effetti Dummy): +1/2/3% al danno di fuoco per
+// ogni effetto di fuoco sul bersaglio, massimo 4 (descrizione: "up to ${$s1*4}%"). Come WoWSims (talents_fire.go,
+// registerFirePower): contano Fire Vulnerability (Improved Scorch), Ignite e le DoT di Fireball e Pyroblast;
+// Impact non e' modellato. Ignite (residual, non mage_action_t) non riceve il bonus, come in WoWSims.
+double mage_t::fire_power_multiplier( player_t* target ) const
+{
+  if ( !buff.talent_fire_power.ok() || !target )
+    return 1.0;
+
+  int count = 0;
+  auto td   = target_data[ target ];
+  if ( td && td->debuff.fire_vulnerability && td->debuff.fire_vulnerability->check() )
+    count++;
+  for ( const char* n : { "ignite", "fireball", "pyroblast" } )
+  {
+    dot_t* d = target->find_dot( n, const_cast<mage_t*>( this ) );
+    if ( d && d->is_ticking() )
+      count++;
+  }
+
+  return 1.0 + 0.01 * buff.talent_fire_power.rank() * std::min( count, 4 );
 }
 
 double mage_t::heating_up_cast_multiplier() const
