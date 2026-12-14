@@ -87,13 +87,28 @@ public:
   }
 
   // Arcane Power (12042, effect 2): +30% costo mana.
+  // Clearcasting (12536, effect 1 -1000%): costo 0 per gli incantesimi che l'effetto modifica (WoWSims: il
+  // -1000% porta il costo a 0 qualunque altro modificatore ci sia).
   double cost_pct_multiplier() const override
   {
     double m = ab::cost_pct_multiplier();
     if ( p()->buff.arcane_power && p()->buff.arcane_power->up() )
       m *= 1.0 + p()->buff.arcane_power->data().effectN( 2 ).percent();
+    if ( clearcasting_applies() )
+      return 0.0;
     return m;
   }
+
+  bool clearcasting_applies() const
+  {
+    auto cc = p()->buff.clearcasting;
+    return cc && cc->check() && this->harmful && !this->background && !this->data().powers().empty() &&
+           this->data().affected_by( cc->data().effectN( 1 ) );
+  }
+
+  // Arcane Missiles pagato da Missile Barrage lascia Clearcasting attivo (WoWSims talents_arcane.go).
+  virtual bool keeps_clearcasting() const
+  { return false; }
 
   // Presence of Mind: il prossimo incantesimo con tempo di lancio < 10s diventa istantaneo.
   timespan_t execute_time() const override
@@ -124,7 +139,11 @@ public:
   // consume_resource() e' chiamato una volta per lancio (non per i tick in background).
   void consume_resource() override
   {
+    // Clearcasting si consuma con il primo incantesimo che rende gratuito.
+    bool cc_used = clearcasting_applies() && !keeps_clearcasting();
     ab::consume_resource();
+    if ( cc_used )
+      p()->buff.clearcasting->expire();
     if ( this->harmful && !this->background )
       p()->proc_sudden_insight();
   }
@@ -492,6 +511,9 @@ struct arcane_missiles_t : public mage_spell_t
   // legge tick e durata dal flag, impostato a ogni lancio prima di spell_t::execute().
   bool barrage_channel = false;
 
+  bool keeps_clearcasting() const override
+  { return barrage_channel; }
+
   double dot_duration_pct_multiplier( const action_state_t* s ) const override
   {
     double m = mage_spell_t::dot_duration_pct_multiplier( s );
@@ -525,6 +547,10 @@ struct arcane_missiles_t : public mage_spell_t
     barrage_channel = barrage;
 
     spell_t::execute();
+
+    // Arcane Concentration: WoWSims tira il talento all'inizio del canale e a ogni missile con 1/6 della
+    // chance ciascuno; qui un solo tiro per canale con la chance intera (stesso valore atteso).
+    p->proc_clearcasting();
 
     if ( barrage )
       p->buff.missile_barrage->expire();
@@ -654,6 +680,10 @@ struct arcane_wrath_t : public mage_spell_t
     // Missile Barrage: meta' della chance di Arcane Blast (10% rank 1, 20% rank 2)
     if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
       p->proc_missile_barrage( false );
+
+    // Arcane Concentration: "after any damage spell hits a target" (11213), Arcane Wrath compreso
+    if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
+      p->proc_clearcasting();
   }
 };
 
