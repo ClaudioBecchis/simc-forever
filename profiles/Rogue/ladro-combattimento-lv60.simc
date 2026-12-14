@@ -23,3 +23,6 @@ trinket2=,id=22321
 main_hand=,id=22384
 off_hand=,id=871
 ranged=,id=18323
+# Veleni come nei preset WoWSims (DefaultConsumables): mano principale Instant Poison VI, mano secondaria Deadly Poison IV
+rogue.main_hand_poison=instant
+rogue.off_hand_poison=deadly

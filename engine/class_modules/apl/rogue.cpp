@@ -31,34 +31,42 @@ std::string temporary_enchant( const player_t* )
 }
 //rogue_apl_start
 void rogue( player_t* p, std::string_view spec, bool adrenaline_rush, bool ghostly_strike, bool cold_blood,
-            bool blade_flurry )
+            bool blade_flurry, bool start_in_stealth, bool death_mark )
 {
   action_priority_list_t* precombat = p->get_action_priority_list( "precombat" );
   action_priority_list_t* default_  = p->get_action_priority_list( "default" );
+
+  // Start In Stealth (WoWSims prepull castSpell 1787): the Stealth aura is up before the first ability
+  if ( start_in_stealth )
+    precombat->add_action( "stealth" );
 
   default_->add_action( "auto_attack" );
 
   if ( spec == "assassination" )
   {
-    // Mutilate build: finishers at 5 points, Mutilate as the builder.
+    // Mutilate build: Mutilate builds; Cold Blood and Eviscerate come at 4 points (WoWSims: 5 points, or 4 with the
+    // Mutilate talent). Measured on the Assassination profile, 120 s, 1000 iterations: 761 DPS with the 5-point rule,
+    // 794 with the 4-point rule. Rupture stays at 5 points: with the finisher at 4 it never casts (0 casts in the log).
     // Rupture comes before Slice and Dice: otherwise Slice and Dice takes every 5-point combo and Rupture never casts.
     default_->add_action( "rupture,if=combo_points>=5&!ticking" );
     default_->add_action( "slice_and_dice,if=combo_points>=5&buff.slice_and_dice.remains<6" );
-    // Cold Blood before the 5-point finisher, as in WoWSims (castSpell 14177 before 11300 Eviscerate)
     if ( cold_blood )
-      default_->add_action( "cold_blood,if=combo_points>=5" );
-    default_->add_action( "eviscerate,if=combo_points>=5" );
-    // Builder blocked at 5 points: the finisher is waited for (energy pooling)
-    default_->add_action( "mutilate,if=combo_points<5" );
+      default_->add_action( "cold_blood,if=combo_points>=4" );
+    default_->add_action( "eviscerate,if=combo_points>=4" );
+    // Builder blocked at 4 points: the finisher is waited for (energy pooling)
+    default_->add_action( "mutilate,if=combo_points<4" );
   }
   else if ( spec == "subtlety" )
   {
     // Hemorrhage build: Hemorrhage as the builder, Rupture and Slice and Dice as finishers.
     // The builder is blocked while the finisher is wanted, so energy is pooled for Eviscerate
-    // (Hemorrhage costs 30 energy, Eviscerate 35: without the block the builder always fires first).
-    // Garrote while the Ghostly Strike aura is up (no Stealth model): WoWSims castSpell 11290 with the Ghostly Strike condition
+    // (spell data: Hemorrhage 16511 costs 35 energy, Eviscerate 35 as well).
+    // Garrote while the Ghostly Strike aura is up (or Stealth): WoWSims castSpell 11290 with the Ghostly Strike condition
     if ( ghostly_strike )
       default_->add_action( "garrote,if=combo_points<5&!ticking&buff.ghostly_strike.up" );
+    // Death Mark at 4 points, before Rupture, as in WoWSims (castSpell 1325758 at 4+ points)
+    if ( death_mark )
+      default_->add_action( "death_mark,if=combo_points>=4" );
     default_->add_action( "rupture,if=combo_points>=5&!ticking" );
     default_->add_action( "slice_and_dice,if=combo_points>=5&buff.slice_and_dice.remains<6" );
     default_->add_action( "eviscerate,if=combo_points>=2&buff.slice_and_dice.up" );
