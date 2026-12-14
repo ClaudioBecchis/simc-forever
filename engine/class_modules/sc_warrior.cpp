@@ -186,6 +186,8 @@ struct warrior_t final : public parse_player_effects_t
     const spell_data_t* thunder_clap               = spell_data_t::nil();
     const spell_data_t* victory_rush               = spell_data_t::nil();
     const spell_data_t* victorious                 = spell_data_t::nil();
+    const spell_data_t* whirlwind                  = spell_data_t::nil();
+    const spell_data_t* recklessness               = spell_data_t::nil();
   } spell;
 
   struct buffs_t
@@ -204,6 +206,8 @@ struct warrior_t final : public parse_player_effects_t
     buff_t* revenge_available    = nullptr;
     buff_t* shield_block         = nullptr;
     buff_t* victorious           = nullptr;
+    buff_t* death_wish           = nullptr;
+    buff_t* recklessness         = nullptr;
   } buff;
 
   struct gains_t
@@ -224,6 +228,9 @@ struct warrior_t final : public parse_player_effects_t
   {
     spell_ranks_t battle_shout;
     spell_ranks_t bloodrage;
+    spell_ranks_t bloodthirst;
+    spell_ranks_t mortal_strike;
+    spell_ranks_t shield_slam;
     spell_ranks_t charge;
     spell_ranks_t cleave;
     spell_ranks_t demoralizing_shout;
@@ -479,6 +486,13 @@ struct warrior_melee_t : public warrior_attack_t
 
   void execute() override
   {
+    // heroic strike and cleave replace the main-hand swing only
+    if ( weapon != &p()->equipped_weapons[ SLOT_MAIN_HAND ] )
+    {
+      warrior_attack_t::execute();
+      return;
+    }
+
     // try to trigger a queued heroic strike
     if ( p()->buff.heroic_strike_queued->check() )
     {
@@ -532,16 +546,26 @@ struct warrior_auto_attack_t : public warrior_attack_t
     assert( p->equipped_weapons[ SLOT_MAIN_HAND ].type != WEAPON_NONE );
 
     p->main_hand_attack = new warrior_melee_t( "melee", p, &p->equipped_weapons[ SLOT_MAIN_HAND ] );
+
+    if ( p->equipped_weapons[ SLOT_OFF_HAND ].type != WEAPON_NONE )
+      p->off_hand_attack = new warrior_melee_t( "off_hand", p, &p->equipped_weapons[ SLOT_OFF_HAND ] );
   }
 
   void execute() override
   {
     player->main_hand_attack->schedule_execute();
+
+    if ( player->off_hand_attack )
+      player->off_hand_attack->schedule_execute();
   }
 
   bool ready() override
   {
     if ( player->is_moving() )
+    {
+      return false;
+    }
+    if ( player->off_hand_attack && player->off_hand_attack->execute_event != nullptr )
     {
       return false;
     }
@@ -1213,6 +1237,133 @@ struct thunder_clap_t : public warrior_attack_t
   }
 };
 
+struct whirlwind_t : public warrior_attack_t
+{
+  whirlwind_t( warrior_t* player, util::string_view options_str ) :
+    warrior_attack_t( "whirlwind", player, player->spell.whirlwind )
+  {
+    parse_options( options_str );
+
+    aoe = data().max_targets();
+  }
+};
+
+struct bloodthirst_t : public warrior_attack_t
+{
+  bloodthirst_t( warrior_t* player, util::string_view options_str ) :
+    warrior_attack_t( "bloodthirst", player, player->rank.bloodthirst.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  bool ready() override
+  {
+    if ( !p()->talent.bloodthirst.ok() )
+      return false;
+
+    return warrior_attack_t::ready();
+  }
+};
+
+struct mortal_strike_t : public warrior_attack_t
+{
+  mortal_strike_t( warrior_t* player, util::string_view options_str ) :
+    warrior_attack_t( "mortal_strike", player, player->rank.mortal_strike.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  bool ready() override
+  {
+    if ( !p()->talent.mortal_strike.ok() )
+      return false;
+
+    return warrior_attack_t::ready();
+  }
+};
+
+struct shield_slam_t : public warrior_attack_t
+{
+  shield_slam_t( warrior_t* player, util::string_view options_str ) :
+    warrior_attack_t( "shield_slam", player, player->rank.shield_slam.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  bool ready() override
+  {
+    if ( !p()->talent.shield_slam.ok() )
+      return false;
+
+    return warrior_attack_t::ready();
+  }
+};
+
+struct spearing_strike_t : public warrior_attack_t
+{
+  spearing_strike_t( warrior_t* player, util::string_view options_str ) :
+    warrior_attack_t( "spearing_strike", player, player->talent.spearing_strike.spell() )
+  {
+    parse_options( options_str );
+  }
+
+  bool ready() override
+  {
+    if ( !p()->talent.spearing_strike.ok() )
+      return false;
+
+    return warrior_attack_t::ready();
+  }
+};
+
+struct death_wish_t : public warrior_spell_t
+{
+  death_wish_t( warrior_t* player, util::string_view options_str ) :
+    warrior_spell_t( "death_wish", player, player->talent.death_wish.spell() )
+  {
+    parse_options( options_str );
+
+    harmful  = false;
+    may_miss = false;
+    target   = player;
+  }
+
+  bool ready() override
+  {
+    if ( !p()->talent.death_wish.ok() )
+      return false;
+
+    return warrior_spell_t::ready();
+  }
+
+  void execute() override
+  {
+    warrior_spell_t::execute();
+
+    p()->buff.death_wish->trigger();
+  }
+};
+
+struct recklessness_t : public warrior_spell_t
+{
+  recklessness_t( warrior_t* player, util::string_view options_str ) :
+    warrior_spell_t( "recklessness", player, player->spell.recklessness )
+  {
+    parse_options( options_str );
+
+    harmful  = false;
+    may_miss = false;
+    target   = player;
+  }
+
+  void execute() override
+  {
+    warrior_spell_t::execute();
+
+    p()->buff.recklessness->trigger();
+  }
+};
+
 /////////////////////////////////////////////////////////////////////////////////////
 //
 // Stats, Actions, Oh my
@@ -1273,6 +1424,12 @@ void warrior_t::create_buffs()
   buff.revenge_available = make_buff( this, "revenge_available" )->set_duration( 5_s );
   buff.shield_block      = make_buff( this, "shield_block", spell.shield_block );
   buff.victorious        = make_buff( this, "victorious", spell.victorious );
+  buff.death_wish        = make_buff( this, "death_wish", talent.death_wish.spell() );
+  buff.recklessness      = make_buff( this, "recklessness", spell.recklessness );
+
+  if ( talent.death_wish.ok() )
+    parse_effects( buff.death_wish );
+  parse_effects( buff.recklessness );
 
   buff.battle_stance    = make_buff( this, "battle_stance", spell.battle_stance );
   buff.defensive_stance = make_buff( this, "defensive_stance", spell.defensive_stance );
@@ -1337,6 +1494,27 @@ void warrior_t::init_spells()
 
   rank.bloodrage = { this,
     spell_container_t().set_spell(  2687 ).set_buff( 29131 ),
+  };
+
+  rank.bloodthirst = { this,
+    spell_container_t().set_spell( 23881 ),
+    spell_container_t().set_spell( 23892 ),
+    spell_container_t().set_spell( 23893 ),
+    spell_container_t().set_spell( 23894 ),
+  };
+
+  rank.mortal_strike = { this,
+    spell_container_t().set_spell( 12294 ),
+    spell_container_t().set_spell( 21551 ),
+    spell_container_t().set_spell( 21552 ),
+    spell_container_t().set_spell( 21553 ),
+  };
+
+  rank.shield_slam = { this,
+    spell_container_t().set_spell( 23922 ),
+    spell_container_t().set_spell( 23923 ),
+    spell_container_t().set_spell( 23924 ),
+    spell_container_t().set_spell( 23925 ),
   };
 
   rank.rend = { this,
@@ -1498,6 +1676,8 @@ void warrior_t::init_spells()
   spell.sunder_armor               = rank.sunder_armor.find_rank()->spell();
   spell.thunder_clap               = rank.thunder_clap.find_rank()->spell();
   spell.victory_rush               = find_spell( 402927 );
+  spell.whirlwind                  = find_spell( 1680 );
+  spell.recklessness               = find_spell( 1719 );
   spell.victorious                 = find_spell( 402975 );
 
   // Arms
@@ -1634,6 +1814,13 @@ action_t* warrior_t::create_action( util::string_view name, util::string_view op
 
 
   if ( name == "thunder_clap" ) return new thunder_clap_t( this, options_str );
+  if ( name == "whirlwind" ) return new whirlwind_t( this, options_str );
+  if ( name == "bloodthirst" ) return new bloodthirst_t( this, options_str );
+  if ( name == "mortal_strike" ) return new mortal_strike_t( this, options_str );
+  if ( name == "shield_slam" ) return new shield_slam_t( this, options_str );
+  if ( name == "spearing_strike" ) return new spearing_strike_t( this, options_str );
+  if ( name == "death_wish" ) return new death_wish_t( this, options_str );
+  if ( name == "recklessness" ) return new recklessness_t( this, options_str );
 
   return parse_player_effects_t::create_action( name, options_str );
 }
