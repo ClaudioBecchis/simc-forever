@@ -156,6 +156,7 @@ public:
     buff_t* redoubt;
     buff_t* shieldsworn;
     buff_t* reckoning;
+    buff_t* righteous_fury;
 
     std::array<std::vector<buff_t*>, SEAL_MAX> seal_buffs;
     std::array<buff_t*, SEAL_MAX> seal_expression_buffs;
@@ -872,6 +873,62 @@ struct seal_of_command_t : public paladin_seal_t
   }
 };
 
+// Seal of the Crusader: seal, Judgement of the Crusader (spell id from the seal's effect 3) and the seal buff are
+// read from the data. NOT modelled yet, so this seal is not in the default rotation:
+// TODO: Ingame test needed -- the per-hit damage loss of this seal is not in the game files (WoWSims takes it from EV-0062).
+// TODO: Ingame test needed -- Judgement of the Crusader is a Holy damage taken debuff (up to 161 per hit); not applied here.
+struct seal_of_the_crusader_t : public paladin_seal_t
+{
+  struct judgement_of_the_crusader_t : public paladin_spell_t
+  {
+    judgement_of_the_crusader_t( paladin_t* player )
+      : paladin_spell_t( "judgement_of_the_crusader", player,
+                         player->find_spell( as<int>( player->rank.seal_of_the_crusader.find_rank()->spell()->effectN( 3 ).base_value() ) ) )
+    {
+      background = true;
+    }
+  };
+
+  seal_of_the_crusader_t( paladin_t* player, util::string_view options_str )
+    : paladin_seal_t( player, "seal_of_the_crusader", player->rank.seal_of_the_crusader, SEAL_OF_THE_CRUSADER )
+  {
+    parse_options( options_str );
+
+    judgement_action = new judgement_of_the_crusader_t( player );
+    add_child( judgement_action );
+  }
+
+  void initialize_procs() override
+  {
+    // Reads the seal buff's effects (attack power, attack speed). Not checked against a log yet:
+    // TODO: Ingame test needed -- confirm the attack power and attack speed of the seal buff are applied.
+    p()->parse_effects( seal_buff );
+  }
+};
+
+// Righteous Fury (25780): self buff. Its effects are threat only, which a damage simulation does not use.
+struct righteous_fury_t : public paladin_spell_t
+{
+  righteous_fury_t( paladin_t* player, util::string_view options_str )
+    : paladin_spell_t( "righteous_fury", player, player->find_spell( 25780 ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    paladin_spell_t::execute();
+
+    p()->buff.righteous_fury->trigger();
+  }
+
+  bool ready() override
+  {
+    return !p()->buff.righteous_fury->check() && paladin_spell_t::ready();
+  }
+};
+
 struct devotion_aura_t : public paladin_spell_t
 {
   devotion_aura_t( paladin_t* player, util::string_view options_str )
@@ -1313,6 +1370,10 @@ action_t* paladin_t::create_action( util::string_view name, util::string_view op
     return new seal_of_fury_t( this, options_str );
   if ( name == "seal_of_command" && talent.seal_of_command->ok() )
     return new seal_of_command_t( this, options_str );
+  if ( name == "seal_of_the_crusader" )
+    return new seal_of_the_crusader_t( this, options_str );
+  if ( name == "righteous_fury" )
+    return new righteous_fury_t( this, options_str );
 
   // auras
   if ( name == "devotion_aura" )
@@ -1369,6 +1430,8 @@ void paladin_t::create_buffs()
   buff.shieldsworn = make_buff( this, "shieldsworn", spell.shieldsworn_buff );
 
   buff.reckoning = make_buff( this, "reckoning", spell.reckoning_buff );
+
+  buff.righteous_fury = make_buff( this, "righteous_fury", find_spell( 25780 ) );
 
   parse_effects( buff.devotion_aura );
   parse_effects( buff.holy_shield, IGNORE_STACKS );
