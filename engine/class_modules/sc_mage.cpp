@@ -1079,9 +1079,9 @@ void mage_t::init_base_stats()
   // Default to warlock value until confirmed
   base.spell_crit_chance = get_passive_player_value( 0.01701, "all_crit" );
 
-  // Boost mana regen so generic mage (no talent procs) doesn't sit idle >40%.
-  // Base regen is ~23/sec; mages need more to sustain frostbolt without long waits.
-  base.mana_regen_while_casting = get_passive_player_value( 50.0, "mana_regen_while_casting" );
+  // Rigenerazione durante il lancio: solo dal talento Arcane Meditation (18462, 17/33/50%), letto da
+  // parse_all_passive_talents() come gli altri moduli. Il vecchio valore fisso 50 (=100% dopo il min(1,x)
+  // del motore) dava al Mago la rigenerazione piena anche lanciando, a differenza di WoWSims.
 }
 
 void mage_t::init_spells()
