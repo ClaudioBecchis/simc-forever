@@ -1,0 +1,6 @@
+# Sacerdote Ombra Undead - come sacerdote-ombra-lv60 ma razza Undead: Dark Sacrifice (racial Undead in dati SimC, spell 1277324) disponibile; WoWSims la usa per tutti
+priest="Sacerdote-Ombra-Undead"
+level=60
+race=undead
+spec=shadow
+class_talents=130578:5/130577:3/130575:2/130573:1/130570:3/130596:3/137843:5/130560:4/130559:2/130558:2/130555:1/130554:2/130552:5/130549:1/130550:3/130553:1/130548:2/130547:5/130546:1
