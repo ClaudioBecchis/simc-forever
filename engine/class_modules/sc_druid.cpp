@@ -28,6 +28,45 @@ action_t* get_action( std::string_view name, Actor* actor, Args&&... args )
   return a;
 }
 
+// Rage in Bear Form. The constants are WoWSims' (sim/core/rage.go, EV notes there); SimC Forever has no rage
+// conversion table of its own.
+// White hits: 4.5 rage per second of swing for a bear, since bears always take the two-hand factor.
+constexpr double bear_two_hand_rage_hit_factor = 4.5;
+// Physical melee hits taken: 2.5 * (1 - A) * damage / c, with c the rage conversion value at the attacker's level.
+constexpr double damage_taken_rage_factor = 2.5;
+
+double rage_conversion_value( double level )
+{
+  return 0.0091107836 * level * level + 3.225598133 * level + 4.2652911;
+}
+
+// Armor reduction A the game assumes for the attacker's level, interpolated from WoWSims' table
+double damage_taken_armor_reduction( double level )
+{
+  struct row_t
+  {
+    double level;
+    double reduction;
+  };
+  constexpr row_t rows[] = { { 38, 0.218 }, { 42, 0.239 }, { 44, 0.31 }, { 46, 0.36 }, { 47, 0.377 },
+                             { 50, 0.38 },  { 55, 0.381 }, { 59, 0.38 },  { 63, 0.40 } };
+
+  if ( level <= rows[ 0 ].level )
+    return rows[ 0 ].reduction;
+
+  for ( size_t i = 1; i < std::size( rows ); i++ )
+  {
+    if ( level <= rows[ i ].level )
+    {
+      auto const& lo = rows[ i - 1 ];
+      auto const& hi = rows[ i ];
+      return lo.reduction + ( hi.reduction - lo.reduction ) * ( level - lo.level ) / ( hi.level - lo.level );
+    }
+  }
+
+  return rows[ std::size( rows ) - 1 ].reduction;
+}
+
 // ==========================================================================
 // Druid
 // ==========================================================================
@@ -36,9 +75,10 @@ enum form_e : unsigned
   NONE_FORM    = 0x00000000,
   CAT_FORM     = 0x00000001,
   CASTER_FORM  = 0x00000002,
+  BEAR_FORM    = 0x00000010,  // Stance bit of the Bear Form passive (1178), also set on Maul and Enrage
   MOONKIN_FORM = 0x40000000,
 
-  ANY_FORM = CAT_FORM | MOONKIN_FORM | CASTER_FORM
+  ANY_FORM = CAT_FORM | BEAR_FORM | MOONKIN_FORM | CASTER_FORM
 };
 
 struct druid_t;
@@ -81,11 +121,20 @@ struct druid_t final : public parse_player_effects_t
     player_talent_t rend_and_tear;
     player_talent_t shifting_power;
     player_talent_t dreamstate;
+    player_talent_t furor;
+    player_talent_t shredding_attacks;
+    player_talent_t primal_bite;
   } talent;
+
+  // Furor: the energy left when Cat Form was last left, and when. Entering Cat Form again restores a share of it
+  double furor_stored_energy = 0.0;
+  timespan_t furor_left_cat_at;
+  bool furor_stored_valid = false;
 
   struct buffs_t
   {
     buff_t* cat_form;
+    buff_t* bear_form;
     buff_t* moonkin_form;
     buff_t* clearcasting;
     buff_t* natures_grace;
@@ -102,6 +151,9 @@ struct druid_t final : public parse_player_effects_t
   struct
   {
     spell_ranks_t cat_form;
+    spell_ranks_t bear_form;
+    spell_ranks_t enrage;
+    spell_ranks_t maul;
     spell_ranks_t claw;
     spell_ranks_t entangling_roots;
     spell_ranks_t ferocious_bite;
@@ -127,6 +179,7 @@ struct druid_t final : public parse_player_effects_t
     action_t* mainhand_melee;
     action_t* offhand_melee;
     action_t* cat_melee;
+    action_t* bear_melee;
   } background_actions;
 
   struct options_t
@@ -138,6 +191,7 @@ struct druid_t final : public parse_player_effects_t
   weapon_t caster_form_weapon  = equipped_weapons[ SLOT_MAIN_HAND ];
   weapon_t caster_form_offhand = equipped_weapons[ SLOT_OFF_HAND ];
   weapon_t cat_weapon;
+  weapon_t bear_weapon;
   melee_attack_t* caster_melee_attack = nullptr;
   melee_attack_t* cat_melee_attack    = nullptr;
 
@@ -149,6 +203,9 @@ struct druid_t final : public parse_player_effects_t
   void init_special_effects() override;
   void init_finished() override;
   void parse_player_effects();
+  void remember_cat_energy();
+  void restore_cat_energy();
+  void assess_damage( school_e school, result_amount_type type, action_state_t* s ) override;
   void apply_action_effects( action_t* a );
   void create_actions() override;
   double resource_loss( resource_e resource_type, double amount, gain_t* g = nullptr, action_t* a = nullptr ) override;
@@ -202,9 +259,56 @@ void druid_t::reset()
 
   form = CASTER_FORM;
 
+  furor_stored_energy = 0.0;
+  furor_stored_valid  = false;
+
   if ( combo_target )
     get_target_data( combo_target )->combo_points = 0;
   combo_target = nullptr;
+}
+
+// Furor (WoWSims forms.go): leaving Cat Form stores the energy, and entering it again restores
+// Furor's share of the stored energy plus 10 energy per second spent outside Cat Form, capped at 100.
+void druid_t::remember_cat_energy()
+{
+  furor_stored_energy = resources.current[ RESOURCE_ENERGY ];
+  furor_left_cat_at   = sim->current_time();
+  furor_stored_valid  = true;
+}
+
+void druid_t::restore_cat_energy()
+{
+  if ( !furor_stored_valid )
+    return;
+
+  double const seconds = std::max( 0.0, ( sim->current_time() - furor_left_cat_at ).total_seconds() );
+  double const share   = 0.2 * talent.furor.rank();
+  double const target  = share * std::min( furor_stored_energy + 10.0 * seconds, 100.0 );
+  double const delta   = target - resources.current[ RESOURCE_ENERGY ];
+
+  if ( delta > 0 )
+    resource_gain( RESOURCE_ENERGY, delta, get_gain( "furor" ) );
+  else if ( delta < 0 )
+    resource_loss( RESOURCE_ENERGY, -delta, nullptr );
+}
+
+// Bear Form: a physical melee hit taken grants rage from the attacker's level and the damage before armor
+void druid_t::assess_damage( school_e school, result_amount_type type, action_state_t* s )
+{
+  parse_player_effects_t::assess_damage( school, type, s );
+
+  if ( form != BEAR_FORM || !action_t::result_is_hit( s->result ) )
+    return;
+
+  // Physical melee auto attacks only; spells and periodic damage are not modeled for rage yet
+  if ( school != SCHOOL_PHYSICAL || s->action->special )
+    return;
+
+  double const level = s->action->player->level();
+  double const rage  = damage_taken_rage_factor * ( 1.0 - damage_taken_armor_reduction( level ) ) * s->result_total /
+                      rage_conversion_value( level );
+
+  resource_gain( RESOURCE_RAGE, rage, get_gain( "bear_damage_taken" ) );
 }
 
 void druid_t::init_base_stats()
@@ -235,6 +339,9 @@ void druid_t::init_spells()
   talent.rend_and_tear             = find_talent_spell( talent_tree::CLASS, "Rend and Tear" );
   talent.shifting_power            = find_talent_spell( talent_tree::CLASS, "Shifting Power" );
   talent.dreamstate                = find_talent_spell( talent_tree::CLASS, "Dreamstate" );
+  talent.furor                     = find_talent_spell( talent_tree::CLASS, "Furor" );
+  talent.shredding_attacks         = find_talent_spell( talent_tree::CLASS, "Shredding Attacks" );
+  talent.primal_bite               = find_talent_spell( talent_tree::CLASS, "Primal Bite" );
 
   register_passive_effect_override( talent.predatory_strikes->effectN( 2 ),
                                     talent.predatory_strikes->effectN( 1 ).base_value() / 100 * true_level );
@@ -252,6 +359,24 @@ void druid_t::init_spells()
   rank.cat_form = {
       this,
       spell_container_t().set_spell( 768 ).set_buff( 3025 ),
+  };
+  rank.bear_form = {
+      this,
+      spell_container_t().set_spell( 5487 ).set_buff( 1178 ),
+  };
+  rank.enrage = {
+      this,
+      spell_container_t().set_spell( 5229 ),
+  };
+  rank.maul = {
+      this,
+      spell_container_t().set_spell( 6807 ),
+      spell_container_t().set_spell( 6808 ),
+      spell_container_t().set_spell( 6809 ),
+      spell_container_t().set_spell( 8972 ),
+      spell_container_t().set_spell( 9745 ),
+      spell_container_t().set_spell( 9880 ),
+      spell_container_t().set_spell( 9881 ),
   };
   rank.claw = {
       this,
@@ -552,6 +677,8 @@ protected:
     {
       case CAT_FORM:
         return p()->buff.cat_form;
+      case BEAR_FORM:
+        return p()->buff.bear_form;
       case MOONKIN_FORM:
         return p()->buff.moonkin_form;
       default:
@@ -565,6 +692,8 @@ protected:
     {
       case CAT_FORM:
         return p()->background_actions.cat_melee;
+      case BEAR_FORM:
+        return p()->background_actions.bear_melee;
       case MOONKIN_FORM:
       case CASTER_FORM:
         return p()->background_actions.mainhand_melee;
@@ -591,6 +720,8 @@ protected:
     {
       case CAT_FORM:
         return p()->cat_weapon;
+      case BEAR_FORM:
+        return p()->bear_weapon;
       default:
         return p()->caster_form_weapon;
     }
@@ -640,6 +771,24 @@ struct moonkin_form_t : public druid_form_t
   moonkin_form_t( druid_t* player, std::string_view options_str )
     : druid_form_t( "moonkin_form", player, player->talent.moonkin_form, MOONKIN_FORM, options_str )
   {
+  }
+};
+
+struct bear_form_t : public druid_form_t
+{
+  bear_form_t( druid_t* player, std::string_view options_str )
+    : druid_form_t( "bear_form", player, player->rank.bear_form.find_rank()->spell(), BEAR_FORM, options_str )
+  {
+  }
+};
+
+struct enrage_t : public druid_spell_t
+{
+  enrage_t( druid_t* player, std::string_view options_str )
+    : druid_spell_t( "enrage", player, player->rank.enrage.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    harmful = false;
   }
 };
 
@@ -1016,6 +1165,33 @@ struct rake_t : public druid_melee_attack_t
   }
 };
 
+// Maul is queued on the next swing in game; here it is an instant bear attack that spends rage
+struct maul_t : public druid_melee_attack_t
+{
+  maul_t( druid_t* player, std::string_view options_str )
+    : druid_melee_attack_t( "maul", player, player->rank.maul.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+struct primal_bite_t : public druid_melee_attack_t
+{
+  primal_bite_t( druid_t* player, std::string_view options_str )
+    : druid_melee_attack_t( "primal_bite", player, player->talent.primal_bite )
+  {
+    parse_options( options_str );
+  }
+
+  bool ready() override
+  {
+    if ( !p()->talent.primal_bite->ok() )
+      return false;
+
+    return druid_melee_attack_t::ready();
+  }
+};
+
 struct druid_combo_attack_t : public druid_melee_attack_t
 {
   druid_combo_attack_t( std::string_view n, druid_t* player, const spell_data_t* s )
@@ -1167,11 +1343,14 @@ struct druid_melee_t : public druid_melee_attack_t
   }
 };
 
-struct cat_melee_t : public druid_melee_attack_t
+// The paw of a feral form: a 1-handed-style fist whose damage follows the weapon's table DPS, the swing time and
+// the form's variance. Cat swings every 1s, Bear every 2.5s.
+struct feral_melee_t : public druid_melee_attack_t
 {
-  cat_melee_t( std::string_view name, druid_t* p ) : druid_melee_attack_t( name, p, spell_data_t::nil() )
+  feral_melee_t( std::string_view name, druid_t* p, form_e form, weapon_t& form_weapon, double swing_time_ms )
+    : druid_melee_attack_t( name, p, spell_data_t::nil() )
   {
-    form_mask = form_e::CAT_FORM;
+    form_mask = form;
 
     weapon_multiplier = 1.0;
     school            = SCHOOL_PHYSICAL;
@@ -1183,7 +1362,6 @@ struct cat_melee_t : public druid_melee_attack_t
 
     // Speculative implementation via notes from the druid discord
     // https://discord.com/channels/253205420225724416/1548424199184588931/1552873876537737236
-    double const swing_time_ms = 1000.0;
     double const variance      = 0.4 / 2;  // TODO this can be driven by SpellShapeshiftForm.db2
     double const high_variance = 1.0 + variance / 2.0;
     double const low_variance  = 1.0 - variance / 2.0;
@@ -1191,17 +1369,45 @@ struct cat_melee_t : public druid_melee_attack_t
 
     auto const top_damage = std::max( 1.0, util::ceil( base_damage * high_variance ) );
     auto const low_damage = std::max( 1.0, util::floor( base_damage * low_variance ) );
-        
 
-    p->cat_weapon            = weapon_t( WEAPON_FIST, ( 1 + 1 ) / 2, timespan_t::from_millis( swing_time_ms ) );
-    p->cat_weapon.slot       = SLOT_MAIN_HAND;
-    p->cat_weapon.min_dmg    = low_damage;
-    p->cat_weapon.max_dmg    = top_damage;
-    p->cat_weapon.swing_time = timespan_t::from_millis( swing_time_ms );
+    form_weapon            = weapon_t( WEAPON_FIST, ( 1 + 1 ) / 2, timespan_t::from_millis( swing_time_ms ) );
+    form_weapon.slot       = SLOT_MAIN_HAND;
+    form_weapon.min_dmg    = low_damage;
+    form_weapon.max_dmg    = top_damage;
+    form_weapon.swing_time = timespan_t::from_millis( swing_time_ms );
 
-    weapon            = &p->cat_weapon;
-    base_execute_time = p->cat_weapon.swing_time;
-  };
+    weapon            = &form_weapon;
+    base_execute_time = form_weapon.swing_time;
+  }
+};
+
+struct cat_melee_t : public feral_melee_t
+{
+  cat_melee_t( std::string_view name, druid_t* p ) : feral_melee_t( name, p, CAT_FORM, p->cat_weapon, 1000.0 )
+  {
+  }
+};
+
+struct bear_melee_t : public feral_melee_t
+{
+  bear_melee_t( std::string_view name, druid_t* p ) : feral_melee_t( name, p, BEAR_FORM, p->bear_weapon, 2500.0 )
+  {
+  }
+
+  // Rage from a landed white hit: the hit factor times the swing time in seconds, doubled on a crit
+  void impact( action_state_t* s ) override
+  {
+    druid_melee_attack_t::impact( s );
+
+    if ( !result_is_hit( s->result ) )
+      return;
+
+    double rage = bear_two_hand_rage_hit_factor * weapon->swing_time.total_seconds();
+    if ( s->result == RESULT_CRIT )
+      rage *= 2.0;
+
+    p()->resource_gain( RESOURCE_RAGE, rage, p()->get_gain( "bear_white_hit" ) );
+  }
 };
 
 struct auto_attack_t : public druid_melee_attack_t
@@ -1337,6 +1543,14 @@ action_t* druid_t::create_action( std::string_view name, std::string_view option
     return new shred_t( this, options_str );
   if ( name == "shifting_power" )
     return new shifting_power_t( this, options_str );
+  if ( name == "bear_form" )
+    return new bear_form_t( this, options_str );
+  if ( name == "maul" )
+    return new maul_t( this, options_str );
+  if ( name == "primal_bite" )
+    return new primal_bite_t( this, options_str );
+  if ( name == "enrage" )
+    return new enrage_t( this, options_str );
 
   return parse_player_effects_t::create_action( name, options_str );
 }
@@ -1405,9 +1619,22 @@ void druid_t::create_buffs()
           ->set_stack_change_callback( [ this ]( buff_t*, int, int new_ ) {
             current.attack_power_per_agility = new_ ? 1.0 : base.attack_power_per_agility;
             invalidate_cache( CACHE_ATTACK_POWER );
+            if ( new_ )
+              restore_cat_energy();
             buff.leader_of_the_pack->trigger();
           } )
-          ->set_expire_callback( [ this ]( buff_t*, int, timespan_t ) { buff.leader_of_the_pack->expire(); } );
+          ->set_expire_callback( [ this ]( buff_t*, int, timespan_t ) {
+            remember_cat_energy();
+            buff.leader_of_the_pack->expire();
+          } );
+
+  // Bear Form starts the rage bar at 0 and drops whatever rage was left when the form ends
+  auto const bear_form_spell = rank.bear_form.find_rank()->buff();
+  buff.bear_form =
+      make_buff_fallback( bear_form_spell->ok(), this, "bear_form", bear_form_spell )
+          ->set_stack_change_callback( [ this ]( buff_t*, int, int ) {
+            resource_loss( RESOURCE_RAGE, resources.current[ RESOURCE_RAGE ] );
+          } );
 
   auto const prowl_spell = rank.prowl.find_rank()->spell();
   buff.prowl             = make_buff_fallback( prowl_spell->ok(), this, "prowl", prowl_spell );
@@ -1502,6 +1729,7 @@ void druid_t::create_actions()
   background_actions.mainhand_melee = get_action<druid_melee_t>( "auto_attack_mh", this );
   background_actions.offhand_melee  = get_action<druid_melee_t>( "auto_attack_oh", this );
   background_actions.cat_melee      = get_action<cat_melee_t>( "paw_attack", this );
+  background_actions.bear_melee     = get_action<bear_melee_t>( "bear_attack", this );
 
   parse_player_effects_t::create_actions();
 }
