@@ -27,11 +27,13 @@ struct mage_t final : public player_t
 
   action_t* create_action( util::string_view name, util::string_view options_str ) override;
   void init_action_list() override;
+  void init_items() override;
   void init_base_stats() override;
   void init_spells() override;
   void create_buffs() override;
   void init_special_effects() override;
   void reset() override;
+  double composite_mana_regen_while_casting() const override;
 
   target_specific_t<mage_td_t> target_data;
 
@@ -66,6 +68,7 @@ struct mage_t final : public player_t
     spell_ranks_t pyroblast;
     spell_ranks_t ice_lance;
     spell_ranks_t ignite;
+    spell_ranks_t mage_armor;
   } rank;
 
   struct
@@ -89,6 +92,7 @@ struct mage_t final : public player_t
     player_talent_t talent_shatter;
     player_talent_t talent_improved_scorch;
     player_talent_t talent_ice_shock;
+    player_talent_t talent_fire_power;  // 11124: +1/2/3% danno di fuoco per effetto di fuoco sul bersaglio (max 4)
     buff_t* clearcasting = nullptr;
     buff_t* presence_of_mind = nullptr;
     buff_t* arcane_power = nullptr;
@@ -100,6 +104,7 @@ struct mage_t final : public player_t
     buff_t* combustion = nullptr;
     buff_t* shatter_crit = nullptr;   // Shatter crit bonus buff
     buff_t* ice_barrier = nullptr;    // Ice Barrier absorb buff
+    buff_t* mage_armor = nullptr;     // Mage Armor (6117/22782/22783): effect 2, rigenerazione durante il lancio
     player_talent_t talent_ignite;    // Ignite talent (11119) — grants the DoT mechanic
     action_t* ignite_spell_action = nullptr;  // residual Ignite DoT (spell 412538), created in init_spells()
     int32_t consecutive_fire_crits = 0;  // Hot Streak: consecutive fire crits (reset by non-crit)
@@ -137,6 +142,11 @@ struct mage_t final : public player_t
   // Used to determine rotation when class_talents=all loads all traits.
   std::string spec = "";
 
+  // Sorcerer's Regalia (set 1671, riedizione del Dungeon Set 2): pezzi indossati, contati in init_items().
+  // I bonus non hanno righe in item_set_bonus di SimC: si applicano qui come in WoWSims (items_sets.go).
+  int sorcerers_regalia_pieces = 0;
+  void proc_sudden_insight();
+
   void proc_clearcasting();
   void proc_heating_up( const action_state_t* s );
   void proc_master_of_elements( double mana_base );
@@ -148,6 +158,7 @@ struct mage_t final : public player_t
   void apply_ignite( player_t* target, double crit_amount );
   void fire_damage_impact( action_t* a, action_state_t* s );
   double combustion_crit_bonus() const;
+  double fire_power_multiplier( player_t* target ) const;
   double heating_up_cast_multiplier() const;
 
   void apply_frostbite_debuff( player_t* target );

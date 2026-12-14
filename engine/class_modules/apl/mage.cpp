@@ -3,6 +3,7 @@
 #include "player/action_priority_list.hpp"
 #include "player/player.hpp"
 
+#include "item/item.hpp"
 #include "sim/sim.hpp"
 
 namespace mage_apl
@@ -33,41 +34,47 @@ std::string temporary_enchant( const player_t* )
 }
 
 // ---------------------------------------------------------------------------
-// Fire rotation (ordine di WoWSims deepFire): Combustion con Fire Vulnerability a 5 stack,
-// Pyroblast con Hot Streak, Arcane Missiles con Missile Barrage, Fire Blast sul cooldown,
-// Scorch per mantenere Fire Vulnerability, Fireball filler.
+// Fire rotation, nell'ordine di WoWSims deepFire.apl.json: Evocation quando il mana non basta per
+// Pyroblast, Pyroblast con Heating Up a 3, Fire Blast, Scorch per tenere Fire Vulnerability (meno di 5 stack
+// o meno di 5s), Combustion con Fire Vulnerability a 5, Arcane Blast per tenere attiva la carica arcana,
+// Arcane Missiles con Missile Barrage, Fireball se Fire Blast non torna pronto prima della fine del lancio,
+// altrimenti Scorch.
 // ---------------------------------------------------------------------------
 void fire_rotation( action_priority_list_t* default_, mage_t* m )
 {
   if ( !m )
     return;
 
-  // Evocation — mana recovery quando troppo basso per Fireball
-  default_->add_action( "evocation,if=mana.pct<10" );
-
-  // Combustion — cooldown 180s; la condizione (Fire Vulnerability a 5 stack) e' in ready()
-  if ( m->buff.talent_combustion.ok() )
-    default_->add_action( "combustion,if=cooldown.combustion.up" );
+  default_->add_action( "evocation,if=mana<action.pyroblast.cost" );
 
   // Pyroblast — con Heating Up a 3 stack (la condizione e' in ready())
   if ( m->buff.talent_heating_up.ok() )
     default_->add_action( "pyroblast" );
 
+  default_->add_action( "fire_blast" );
+
+  // Scorch — Fire Vulnerability sotto 5 stack o con meno di 5s (la condizione e' in ready())
+  if ( m->buff.talent_improved_scorch.ok() )
+    default_->add_action( "scorch,maintain_vulnerability=1" );
+
+  // Combustion — con Fire Vulnerability a 5 stack (la condizione e' in ready())
+  if ( m->buff.talent_combustion.ok() )
+    default_->add_action( "combustion" );
+
+  // Arcane Blast — tiene attiva la carica arcana (400573) quando manca o scade prima della fine del lancio
+  if ( m->find_talent_spell( talent_tree::CLASS, 400574 ).ok() )
+    default_->add_action(
+        "arcane_blast,if=!buff.arcane_blast_stacks.up|buff.arcane_blast_stacks.remains<action.arcane_blast.cast_time" );
+
   // Arcane Missiles — solo con Missile Barrage attivo
   if ( m->buff.talent_missile_barrage.ok() )
     default_->add_action( "arcane_missiles,if=buff.missile_barrage.up" );
 
-  // Fire Blast — sul cooldown: crit di fuoco che alimentano Heating Up / Hot Streak e Combustion
-  default_->add_action( "fire_blast,if=cooldown.fire_blast.up" );
+  // Fireball — solo se Fire Blast non torna pronto durante il lancio
+  default_->add_action( "fireball,if=cooldown.fire_blast.remains>=action.fireball.cast_time" );
 
-  // Scorch — mantiene Fire Vulnerability (Improved Scorch) a 5 stack; la condizione e' in ready()
-  if ( m->buff.talent_improved_scorch.ok() )
-    default_->add_action( "scorch" );
-
-  // Fireball — filler principale
-  default_->add_action( "fireball" );
-
-  // Flamestrike / Blast Wave — AoE disabilitati in single-target: t.target_count non disponibile in SimC 1.60
+  // Scorch — riempitivo mentre Fire Blast sta per tornare pronto
+  default_->add_action( "scorch" );
 }
 
 // ---------------------------------------------------------------------------
@@ -161,6 +168,10 @@ void mage( player_t* p )
   if ( p->sim->overrides.arcane_intellect != 0 )
     precombat->add_action( "arcane_intellect" );
 
+  // Mage Armor (dal livello 34): armatura di default di WoWSims, +50% rigenerazione durante il lancio
+  if ( p->true_level >= 34 )
+    precombat->add_action( "mage_armor" );
+
   // Snapshot stats before rotation
   precombat->add_action( "snapshot_stats" );
 
@@ -173,6 +184,12 @@ void mage( player_t* p )
 
   // Mana gems (Ruby > Citrine > Jade > Agate): usate quando il mana ci sta (mana + ripristino <= max)
   default_->add_action( "mana_gem" );
+
+  // Robe of the Archmage (14152): on-use 18385 Replenish Mana, 500 mana +-50% (max 750), cooldown 5 min.
+  // Usata quando il mana mancante e' almeno il massimo ripristino, cosi' non se ne spreca. Azione del modulo
+  // (robe_of_the_archmage_t in sc_mage.cpp), non use_item: vedi il commento li'.
+  if ( p->items[ SLOT_CHEST ].parsed.data.id == 14152 )
+    default_->add_action( "robe_of_the_archmage,if=mana.deficit>=750" );
 
   // Routing: determina la rotazione in base allo spec attivo.
   //

@@ -87,13 +87,28 @@ public:
   }
 
   // Arcane Power (12042, effect 2): +30% costo mana.
+  // Clearcasting (12536, effect 1 -1000%): costo 0 per gli incantesimi che l'effetto modifica (WoWSims: il
+  // -1000% porta il costo a 0 qualunque altro modificatore ci sia).
   double cost_pct_multiplier() const override
   {
     double m = ab::cost_pct_multiplier();
     if ( p()->buff.arcane_power && p()->buff.arcane_power->up() )
       m *= 1.0 + p()->buff.arcane_power->data().effectN( 2 ).percent();
+    if ( clearcasting_applies() )
+      return 0.0;
     return m;
   }
+
+  bool clearcasting_applies() const
+  {
+    auto cc = p()->buff.clearcasting;
+    return cc && cc->check() && this->harmful && !this->background && !this->data().powers().empty() &&
+           this->data().affected_by( cc->data().effectN( 1 ) );
+  }
+
+  // Arcane Missiles pagato da Missile Barrage lascia Clearcasting attivo (WoWSims talents_arcane.go).
+  virtual bool keeps_clearcasting() const
+  { return false; }
 
   // Presence of Mind: il prossimo incantesimo con tempo di lancio < 10s diventa istantaneo.
   timespan_t execute_time() const override
@@ -113,9 +128,24 @@ public:
     auto td = p()->get_target_data( t );
     if ( dbc::is_school( this->get_school(), SCHOOL_FIRE ) && td->debuff.fire_vulnerability && td->debuff.fire_vulnerability->check() )
       m *= 1.0 + td->debuff.fire_vulnerability->check() * td->debuff.fire_vulnerability->data().effectN( 1 ).percent();
+    if ( dbc::is_school( this->get_school(), SCHOOL_FIRE ) )
+      m *= p()->fire_power_multiplier( t );
     if ( this->name_str == "cone_of_cold" && td->debuff.winters_chill && td->debuff.winters_chill->check() )
       m *= 1.0 + td->debuff.winters_chill->data().effectN( 1 ).percent();
     return m;
+  }
+
+  // Sorcerer's Regalia 4 pezzi (Sudden Insight): ogni lancio di un incantesimo dannoso puo' rendere mana.
+  // consume_resource() e' chiamato una volta per lancio (non per i tick in background).
+  void consume_resource() override
+  {
+    // Clearcasting si consuma con il primo incantesimo che rende gratuito.
+    bool cc_used = clearcasting_applies() && !keeps_clearcasting();
+    ab::consume_resource();
+    if ( cc_used )
+      p()->buff.clearcasting->expire();
+    if ( this->harmful && !this->background )
+      p()->proc_sudden_insight();
   }
 
   mage_t* p()
@@ -209,9 +239,13 @@ struct frostbolt_t : public mage_spell_t
 // ---------------------------------------------------------------------------
 struct scorch_t : public mage_spell_t
 {
+  // maintain_vulnerability=1: la riga dell'APL che tiene Fire Vulnerability; senza, Scorch e' il riempitivo.
+  bool maintain_vulnerability = false;
+
   scorch_t( mage_t* player, util::string_view options_str ) :
     mage_spell_t( "scorch", player, player->rank.scorch.find_rank()->spell() )
   {
+    add_option( opt_bool( "maintain_vulnerability", maintain_vulnerability ) );
     parse_options( options_str );
   }
 
@@ -220,7 +254,7 @@ struct scorch_t : public mage_spell_t
   bool ready() override
   {
     auto p = static_cast<mage_t*>( this->player );
-    if ( p->buff.talent_improved_scorch.ok() && this->target )
+    if ( maintain_vulnerability && p->buff.talent_improved_scorch.ok() && this->target )
     {
       auto& fv = p->get_target_data( this->target )->debuff.fire_vulnerability;
       if ( fv && fv->check() >= fv->max_stack() && fv->remains() > 5_s )
@@ -472,14 +506,29 @@ struct arcane_missiles_t : public mage_spell_t
     tick_action = new arcane_missiles_tick_t( player );
   }
 
-  // Missile Barrage (400589): prossimo Arcane Missiles -50% durata canalizzata e -100% costo (dati DBC).
-  double execute_time_pct_multiplier() const override
+  // Missile Barrage (400589): il canale preso con il buff dura -50% (effect 1) e i missili partono ogni
+  // 400588 effect 2 / 10 = 0.5s invece di 1s: stessi 5 missili in meta' tempo (come WoWSims). Il canale
+  // legge tick e durata dal flag, impostato a ogni lancio prima di spell_t::execute().
+  bool barrage_channel = false;
+
+  bool keeps_clearcasting() const override
+  { return barrage_channel; }
+
+  double dot_duration_pct_multiplier( const action_state_t* s ) const override
   {
-    double m = mage_spell_t::execute_time_pct_multiplier();
+    double m = mage_spell_t::dot_duration_pct_multiplier( s );
     auto p   = static_cast<const mage_t*>( this->player );
-    if ( p->buff.missile_barrage && p->buff.missile_barrage->up() )
+    if ( barrage_channel )
       m *= 1.0 + p->buff.missile_barrage->data().effectN( 1 ).percent();
     return m;
+  }
+
+  timespan_t tick_time( const action_state_t* s ) const override
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    if ( barrage_channel && p->buff.talent_missile_barrage.ok() )
+      return timespan_t::from_seconds( p->buff.talent_missile_barrage->effectN( 2 ).base_value() / 10.0 );
+    return mage_spell_t::tick_time( s );
   }
 
   double cost_pct_multiplier() const override
@@ -495,8 +544,13 @@ struct arcane_missiles_t : public mage_spell_t
   {
     auto p = static_cast<mage_t*>( this->player );
     bool barrage = p->buff.missile_barrage && p->buff.missile_barrage->up();
+    barrage_channel = barrage;
 
     spell_t::execute();
+
+    // Arcane Concentration: WoWSims tira il talento all'inizio del canale e a ogni missile con 1/6 della
+    // chance ciascuno; qui un solo tiro per canale con la chance intera (stesso valore atteso).
+    p->proc_clearcasting();
 
     if ( barrage )
       p->buff.missile_barrage->expire();
@@ -609,6 +663,14 @@ struct arcane_wrath_t : public mage_spell_t
     parse_options( options_str );
   }
 
+  // 1326082 effect 2: "gains additional Spell Damage equal to 5% of your maximum Mana" (solo questo
+  // incantesimo, con il coefficiente dell'effetto di danno; come WoWSims arcane_wrath.go).
+  double composite_total_spell_power() const override
+  {
+    return mage_spell_t::composite_total_spell_power() +
+           data().effectN( 2 ).percent() * player->resources.max[ RESOURCE_MANA ];
+  }
+
   void execute() override
   {
     auto p = static_cast<mage_t*>( this->player );
@@ -618,6 +680,10 @@ struct arcane_wrath_t : public mage_spell_t
     // Missile Barrage: meta' della chance di Arcane Blast (10% rank 1, 20% rank 2)
     if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
       p->proc_missile_barrage( false );
+
+    // Arcane Concentration: "after any damage spell hits a target" (11213), Arcane Wrath compreso
+    if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
+      p->proc_clearcasting();
   }
 };
 
@@ -707,9 +773,10 @@ struct combustion_t : public mage_spell_t
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Attiva: stack a 0, durata fino a n crit non periodici di fuoco (n = 3, "Stacks 3 initial" di 11129)
+    // Attiva: durata fino a n crit non periodici di fuoco (n = 3, "Stacks 3 initial" di 11129). L'effect 2 di
+    // 11129 lancia subito 28682, quindi il bonus parte da 1 stack prima di ogni colpo (come WoWSims combustion.go).
     p->buff.combustion_active     = true;
-    p->buff.combustion_stacks     = 0;
+    p->buff.combustion_stacks     = 1;
     p->buff.combustion_crits_left = static_cast<int32_t>( this->data().initial_stacks() );
   }
 };
@@ -772,11 +839,16 @@ struct evocation_tick_t : public mage_spell_t
     harmful = false;
   }
 
+  // Durante il canale: effect 2 (Allow Mana Regen While Casting 100%) rende piena la rigenerazione da Spirito,
+  // effect 1 (+1500%) la moltiplica per 16 insieme alla base (come WoWSims evocation.go / mana.go). Il motore
+  // aggiunge gia' la rigenerazione normale (ridotta dalla regola dei 5 s): il tick aggiunge la differenza.
   void execute() override
   {
-    auto p = static_cast<mage_t*>( this->player );
+    auto p      = static_cast<mage_t*>( this->player );
     double secs = this->data().effectN( 3 ).period().total_seconds();
-    double bonus = this->data().effectN( 1 ).percent() * p->resource_regen_per_second( RESOURCE_MANA ) * secs;
+    double full = p->resources.base_regen_per_second[ RESOURCE_MANA ] +
+                  p->mana_regen_from_spirit() * p->composite_resource_regen_multiplier( RESOURCE_MANA );
+    double bonus = ( ( 1.0 + this->data().effectN( 1 ).percent() ) * full - p->resource_regen_per_second( RESOURCE_MANA ) ) * secs;
     p->resource_gain( RESOURCE_MANA, bonus, p->get_gain( "evocation" ) );
   }
 };
@@ -807,6 +879,33 @@ struct arcane_intellect_t : public mage_spell_t
     // Buff solo se l'override e' configurato, per evitare double-application
     // con player_t::parse_raid_buffs() che gia' applica l'arcane_intellect raid buff.
     background = sim->overrides.arcane_intellect != 0;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Mage Armor — autobuff prima del combattimento (grado piu' alto per livello)
+// ---------------------------------------------------------------------------
+struct mage_armor_t : public mage_spell_t
+{
+  mage_armor_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "mage_armor", player, player->rank.mage_armor.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  bool ready() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    if ( !data().ok() || p->buff.mage_armor->check() )
+      return false;
+    return mage_spell_t::ready();
+  }
+
+  void execute() override
+  {
+    mage_spell_t::execute();
+    static_cast<mage_t*>( this->player )->buff.mage_armor->trigger();
   }
 };
 
@@ -1050,17 +1149,38 @@ struct ice_barrier_t : public mage_spell_t
 // mage_t methods — must be outside the unnamed namespace
 // ==========================================================================
 
+// Sorcerer's Regalia (set 1671): i 6 pezzi del profilo (226929/30/31/33/35/36) hanno id_set 1671 in item_data.
+void mage_t::init_items()
+{
+  player_t::init_items();
+
+  sorcerers_regalia_pieces = 0;
+  for ( const auto& item : items )
+    if ( item.parsed.data.id_set == 1671 )
+      sorcerers_regalia_pieces++;
+}
+
 void mage_t::init_base_stats()
 {
   player_t::init_base_stats();
+
+  // Sorcerer's Regalia, come WoWSims (common/forever/items_sets.go, ItemSetSorcerersRegaliaReissue):
+  //  (2) resistenze: nessun effetto sul danno.
+  //  (3) 18378 "Increased Mana Regen": 8 mana ogni 5 s (spell_query: Restore Power, base 8).
+  //  (6) 14047 "Increase Spell Dam 23": +23 danno e cure da incantesimi (non in sc_spell_data;
+  //      valore da WoWSims spells_auto_gen.go, A_MOD_DAMAGE_DONE 23, misc 126 = tutte le scuole magiche).
+  if ( sorcerers_regalia_pieces >= 3 )
+    resources.base_regen_per_second[ RESOURCE_MANA ] += find_spell( 18378 )->effectN( 1 ).base_value() / 5.0;
+  if ( sorcerers_regalia_pieces >= 6 )
+    base.stats.spell_power += 23;
 
   // TODO: verify base spell crit with spell_query for mage class passive
   // Default to warlock value until confirmed
   base.spell_crit_chance = get_passive_player_value( 0.01701, "all_crit" );
 
-  // Boost mana regen so generic mage (no talent procs) doesn't sit idle >40%.
-  // Base regen is ~23/sec; mages need more to sustain frostbolt without long waits.
-  base.mana_regen_while_casting = get_passive_player_value( 50.0, "mana_regen_while_casting" );
+  // Rigenerazione durante il lancio: solo dal talento Arcane Meditation (18462, 17/33/50%), letto da
+  // parse_all_passive_talents() come gli altri moduli. Il vecchio valore fisso 50 (=100% dopo il min(1,x)
+  // del motore) dava al Mago la rigenerazione piena anche lanciando, a differenza di WoWSims.
 }
 
 void mage_t::init_spells()
@@ -1281,6 +1401,13 @@ void mage_t::init_spells()
     spell_container_t().set_spell(412538 ),  // 60 - rank 1 (DoT fire damage on fire crit)
   };
 
+  // Mage Armor: grade 1 (lv34) to grade 3 (lv58)
+  rank.mage_armor = { this,
+    spell_container_t().set_spell(  6117 ),  // 34 - rank 1
+    spell_container_t().set_spell( 22782 ),  // 46 - rank 2
+    spell_container_t().set_spell( 22783 ),  // 58 - rank 3
+  };
+
   // Arcane Intellect — buff Intelletto (lv1)
   rank.arcane_intellect = { this,
     spell_container_t().set_spell( 1459 ),  // 1  - rank 1 (3600s duration)
@@ -1321,6 +1448,7 @@ void mage_t::init_spells()
   buff.talent_improved_scorch = find_talent_spell( talent_tree::CLASS, 11095 );
   buff.talent_missile_barrage = find_talent_spell( talent_tree::CLASS, 400588 );
   buff.talent_shatter = find_talent_spell( talent_tree::CLASS, 11170 );
+  buff.talent_fire_power = find_talent_spell( talent_tree::CLASS, 11124 );
 
   // Talenti rilevati con successo
 
@@ -1354,6 +1482,9 @@ void mage_t::create_buffs()
 {
   player_t::create_buffs();
 
+  // Mage Armor — armatura di default del Mago in WoWSims (DefaultMageArmor = Mage Armor), 30 min
+  buff.mage_armor = make_buff( this, "mage_armor", rank.mage_armor.find_rank()->spell() );
+
   // Clearcasting buff — spell 12536 (15s, -100% mana cost)
   buff.clearcasting = make_buff( this, "clearcasting", find_spell( 12536 ) );
 
@@ -1382,9 +1513,13 @@ void mage_t::create_buffs()
   // Arcane Blast stacking buff — spell 400573 (stackable, max_stacks, 10s duration)
   // Ogni stack: +spell damage pari a % di Intelletto + mana cost aumentato
   // Nessun expire-at-max: i dati dicono "stacks up to 4 times, lasts 18 s".
+  // Refresh disabilitato: increment() altrimenti rinnovava i 18s a ogni Arcane Blast (durata media 47s nel
+  // report), mentre la durata parte dal primo stack ("lasts 18 s from time of initial application",
+  // WoWSims arcane_blast.go: Activate solo se inattiva, poi AddStack).
   buff.arcane_blast_stacks = make_buff(
     this, "arcane_blast_stacks", find_spell( 400573 )
-  )->set_max_stack( find_spell( 400573 )->max_stacks() );
+  )->set_max_stack( find_spell( 400573 )->max_stacks() )
+   ->set_refresh_behavior( buff_refresh_behavior::DISABLED );
 }
 
 void mage_t::init_special_effects()
@@ -1543,11 +1678,32 @@ void mage_t::proc_winters_chill( player_t* target )
     get_target_data( target )->debuff.winters_chill->trigger();
 }
 
+// Mage Armor, effect 2 (Allow Mana Regen While Casting 50%): si somma ad Arcane Meditation; il motore limita
+// il totale al 100% (min(1, x) in resource_regen_per_second, come WoWSims min(SpiritRegenRateCasting, 1)).
+double mage_t::composite_mana_regen_while_casting() const
+{
+  double m = player_t::composite_mana_regen_while_casting();
+  if ( buff.mage_armor && buff.mage_armor->check() )
+    m += buff.mage_armor->data().effectN( 2 ).percent();
+  return m;
+}
+
 void mage_t::reset()
 {
   player_t::reset();
   for ( auto& charges : mana_gem_charges )
     charges = 1;
+}
+
+// Sorcerer's Regalia 4 pezzi, come WoWSims (suddenInsightMana): 450527 "Mana Proc on Cast" ha ProcChance 5
+// e fa scattare 450554 "Sudden Insight", Energize 200 mana. Nessuno dei due e' in sc_spell_data: valori da
+// WoWSims spells_auto_gen.go.
+void mage_t::proc_sudden_insight()
+{
+  if ( sorcerers_regalia_pieces < 4 )
+    return;
+  if ( rng().roll( 0.05 ) )
+    resource_gain( RESOURCE_MANA, 200.0, get_gain( "sudden_insight" ) );
 }
 
 /*
@@ -1784,6 +1940,29 @@ double mage_t::combustion_crit_bonus() const
   return 0.10 * buff.combustion_stacks;
 }
 
+// Fire Power (11124, effect 1 = 1/2/3 per rank, entrambi gli effetti Dummy): +1/2/3% al danno di fuoco per
+// ogni effetto di fuoco sul bersaglio, massimo 4 (descrizione: "up to ${$s1*4}%"). Come WoWSims (talents_fire.go,
+// registerFirePower): contano Fire Vulnerability (Improved Scorch), Ignite e le DoT di Fireball e Pyroblast;
+// Impact non e' modellato. Ignite (residual, non mage_action_t) non riceve il bonus, come in WoWSims.
+double mage_t::fire_power_multiplier( player_t* target ) const
+{
+  if ( !buff.talent_fire_power.ok() || !target )
+    return 1.0;
+
+  int count = 0;
+  auto td   = target_data[ target ];
+  if ( td && td->debuff.fire_vulnerability && td->debuff.fire_vulnerability->check() )
+    count++;
+  for ( const char* n : { "ignite", "fireball", "pyroblast" } )
+  {
+    dot_t* d = target->find_dot( n, const_cast<mage_t*>( this ) );
+    if ( d && d->is_ticking() )
+      count++;
+  }
+
+  return 1.0 + 0.01 * buff.talent_fire_power.rank() * std::min( count, 4 );
+}
+
 double mage_t::heating_up_cast_multiplier() const
 {
   if ( !buff.talent_heating_up.ok() )
@@ -1848,6 +2027,39 @@ struct mana_gem_t : public mage_spell_t
 };
 
 // ---------------------------------------------------------------------------
+// Robe of the Archmage (14152): on-use 18385 Replenish Mana, Energize 500 mana con delta 0.5 (250-750).
+// Azione del modulo al posto di use_item: l'effetto generico dell'oggetto in questo SimC rende il mana due
+// volte (500 + 500, visto nel log) e usa i 60s di categoria dello spell invece dei 5 min dell'oggetto
+// (WoWSims db.json: onUse cooldownMs 300000). Fuori dal GCD, come un oggetto.
+// ---------------------------------------------------------------------------
+struct robe_of_the_archmage_t : public mage_spell_t
+{
+  robe_of_the_archmage_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "robe_of_the_archmage", player, player->find_spell( 18385 ) )
+  {
+    parse_options( options_str );
+    harmful     = false;
+    trigger_gcd = 0_ms;
+    cooldown->duration = 300_s;
+  }
+
+  bool ready() override
+  {
+    if ( this->player->items[ SLOT_CHEST ].parsed.data.id != 14152 )
+      return false;
+    return mage_spell_t::ready();
+  }
+
+  void execute() override
+  {
+    const auto& e = data().effectN( 1 );
+    double mana   = rng().range( e.min( this->player ), e.max( this->player ) );
+    this->player->resource_gain( RESOURCE_MANA, mana, this->player->get_gain( "robe_of_the_archmage" ) );
+    cooldown->start();
+  }
+};
+
+// ---------------------------------------------------------------------------
 // Wand (Shoot, spell 5019): attacco a distanza automatico con l'arma nello slot ranged.
 // Lo sparo perso mentre si lancia o si canalizza (il wand non spara durante un cast).
 // ---------------------------------------------------------------------------
@@ -1904,6 +2116,8 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
 {
   if ( name == "mana_gem" )
     return new mana_gem_t( this, options_str );
+  if ( name == "robe_of_the_archmage" )
+    return new robe_of_the_archmage_t( this, options_str );
   if ( name == "shoot" )
   {
     if ( equipped_weapons[ SLOT_RANGED ].type == WEAPON_NONE )
@@ -1956,6 +2170,8 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
     return new arcane_intellect_t( this, options_str );
   if ( name == "arcane_brilliance" )
     return new arcane_brilliance_t( this, options_str );
+  if ( name == "mage_armor" )
+    return new mage_armor_t( this, options_str );
 
   // Presence of Mind — spell 12043, -100% cast time sul prossimo spell (cooldown 180s)
   if ( name == "presence_of_mind" )
