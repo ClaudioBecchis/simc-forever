@@ -86,7 +86,7 @@ struct rogue_t final : public parse_player_effects_t
     player_talent_t improved_slice_and_dice;
     // Row 3
     player_talent_t vigor;
-    player_talent_t blood_spatter;
+    player_talent_t blood_splatter;
     player_talent_t lethality;
     // Row 4
     player_talent_t vile_poisons;
@@ -159,7 +159,8 @@ struct rogue_t final : public parse_player_effects_t
 
   struct buffs_t
   {
-    buff_t* slice_and_dice = nullptr;
+    buff_t* slice_and_dice   = nullptr;
+    buff_t* adrenaline_rush  = nullptr;
   } buff;
 
   struct
@@ -168,6 +169,7 @@ struct rogue_t final : public parse_player_effects_t
     spell_ranks_t backstab;
     spell_ranks_t eviscerate;
     spell_ranks_t slice_and_dice;
+    spell_ranks_t rupture;
   } rank;
 };
 
@@ -376,6 +378,105 @@ struct slice_and_dice_t : public rogue_combo_attack_t
   }
 };
 
+struct rupture_t : public rogue_combo_attack_t
+{
+  rupture_t( rogue_t* player, util::string_view options_str )
+    : rogue_combo_attack_t( "rupture", player, player->rank.rupture.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  // Spell description (Rupture rank 2, id 8639): lasts 6 s + 2 s per combo point
+  timespan_t composite_dot_duration( const action_state_t* ) const override
+  {
+    return timespan_t::from_seconds( 6.0 + 2.0 * combo_points );
+  }
+
+  // Effect 1 gains pp_combo_points per combo point on each tick
+  double base_ta( const action_state_t* s ) const override
+  {
+    return rogue_combo_attack_t::base_ta( s ) + data().effectN( 1 ).pp_combo_points() * combo_points;
+  }
+};
+
+// Weapon hits of Mutilate: 399960 (main hand) and 399961 (off hand, requires off-hand weapon)
+struct mutilate_hit_t : public rogue_attack_t
+{
+  mutilate_hit_t( rogue_t* player, std::string_view n, unsigned spell_id, weapon_t* w )
+    : rogue_attack_t( n, player, player->find_spell( spell_id ) )
+  {
+    background = true;
+    weapon     = w;
+  }
+};
+
+// Spell 399956 carries the cost (60 energy) and the 2 combo points (energize effect 1);
+// the two weapon hits are children executed when the main attack is not a miss.
+struct mutilate_t : public rogue_attack_t
+{
+  mutilate_hit_t* mh_hit;
+  mutilate_hit_t* oh_hit;
+
+  mutilate_t( rogue_t* player, util::string_view options_str )
+    : rogue_attack_t( "mutilate", player, player->find_spell( 399956 ) )
+  {
+    parse_options( options_str );
+
+    mh_hit = new mutilate_hit_t( player, "mutilate_mh", 399960, &player->equipped_weapons[ SLOT_MAIN_HAND ] );
+    oh_hit = new mutilate_hit_t( player, "mutilate_oh", 399961, &player->equipped_weapons[ SLOT_OFF_HAND ] );
+    add_child( mh_hit );
+    add_child( oh_hit );
+  }
+
+  void execute() override
+  {
+    rogue_attack_t::execute();
+
+    if ( !result_is_miss( execute_state->result ) )
+    {
+      mh_hit->execute();
+      oh_hit->execute();
+    }
+  }
+};
+
+struct hemorrhage_t : public rogue_attack_t
+{
+  hemorrhage_t( rogue_t* player, util::string_view options_str )
+    : rogue_attack_t( "hemorrhage", player, player->find_spell( 16511 ) )
+  {
+    parse_options( options_str );
+
+    // TODO: Ingame test needed -- Hemorrhage debuff (effect 3, +40% Rupture damage taken from the caster) is not modelled
+  }
+};
+
+struct ghostly_strike_t : public rogue_attack_t
+{
+  ghostly_strike_t( rogue_t* player, util::string_view options_str )
+    : rogue_attack_t( "ghostly_strike", player, player->find_spell( 14278 ) )
+  {
+    parse_options( options_str );
+  }
+};
+
+struct adrenaline_rush_t : public rogue_spell_t
+{
+  adrenaline_rush_t( rogue_t* player, util::string_view options_str )
+    : rogue_spell_t( "adrenaline_rush", player, player->find_spell( 13750 ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    rogue_spell_t::execute();
+
+    p()->buff.adrenaline_rush->trigger();
+  }
+};
+
 void rogue_t::init_base_stats()
 {
   base.attack_power_per_strength = 1.0;
@@ -405,6 +506,12 @@ void rogue_t::create_buffs()
                             ->set_constant_behavior( buff_constant_behavior::NEVER_CONSTANT );
 
   parse_effects( buff.slice_and_dice );
+
+  if ( talent.adrenaline_rush.ok() )
+  {
+    buff.adrenaline_rush = make_buff( this, "adrenaline_rush", find_spell( 13750 ) );
+    parse_effects( buff.adrenaline_rush );
+  }
 
   parse_player_effects_t::create_buffs();
 }
@@ -453,6 +560,16 @@ void rogue_t::init_spells()
 
   rank.slice_and_dice = { this, spell_container_t().set_spell( 5171 ), spell_container_t().set_spell( 6774 ) };
 
+  rank.rupture = {
+      this,
+      spell_container_t().set_spell( 1943 ),
+      spell_container_t().set_spell( 8639 ),
+      spell_container_t().set_spell( 8640 ),
+      spell_container_t().set_spell( 11273 ),
+      spell_container_t().set_spell( 11274 ),
+      spell_container_t().set_spell( 11275 ),
+  };
+
   parse_all_class_passives();
   parse_all_passive_talents();
 
@@ -464,7 +581,7 @@ void rogue_t::init_spells()
   talent.improved_expose_armor   = find_talent_spell( talent_tree::CLASS, "Improved Expose Armor" );
   talent.improved_slice_and_dice = find_talent_spell( talent_tree::CLASS, "Improved Slice and Dice" );
   talent.vigor                   = find_talent_spell( talent_tree::CLASS, "Vigor" );
-  talent.blood_spatter           = find_talent_spell( talent_tree::CLASS, "Blood Spatter" );
+  talent.blood_splatter          = find_talent_spell( talent_tree::CLASS, "Blood Splatter" );
   talent.lethality               = find_talent_spell( talent_tree::CLASS, "Lethality" );
   talent.vile_poisons            = find_talent_spell( talent_tree::CLASS, "Vile Poisons" );
   talent.cold_blood              = find_talent_spell( talent_tree::CLASS, "Cold Blood" );
@@ -536,6 +653,18 @@ action_t* rogue_t::create_action( util::string_view name, util::string_view opti
     return new eviscerate_t( this, options_str );
   if ( name == "slice_and_dice" )
     return new slice_and_dice_t( this, options_str );
+  if ( name == "rupture" )
+    return new rupture_t( this, options_str );
+
+  // talent-gated: created only when the talent is taken
+  if ( name == "mutilate" && talent.mutilate.ok() )
+    return new mutilate_t( this, options_str );
+  if ( name == "hemorrhage" && talent.hemorrhage.ok() )
+    return new hemorrhage_t( this, options_str );
+  if ( name == "ghostly_strike" && talent.ghostly_strike.ok() )
+    return new ghostly_strike_t( this, options_str );
+  if ( name == "adrenaline_rush" && talent.adrenaline_rush.ok() )
+    return new adrenaline_rush_t( this, options_str );
 
   return parse_player_effects_t::create_action( name, options_str );
 }
@@ -548,8 +677,16 @@ void rogue_t::init_action_list()
     return;
   }
 
+  // Spec from the talents actually taken (not from the profile name):
+  // Mutilate -> Assassination; Hemorrhage / Ghostly Strike / Death Mark -> Subtlety; otherwise Combat.
+  std::string_view spec = "combat";
+  if ( talent.mutilate.ok() )
+    spec = "assassination";
+  else if ( talent.hemorrhage.ok() || talent.ghostly_strike.ok() || talent.death_mark.ok() )
+    spec = "subtlety";
+
   clear_action_priority_lists();
-  rogue_apl::rogue( this );
+  rogue_apl::rogue( this, spec, talent.adrenaline_rush.ok(), talent.ghostly_strike.ok() );
   use_default_action_list = true;
   parse_player_effects_t::init_action_list();
 }
