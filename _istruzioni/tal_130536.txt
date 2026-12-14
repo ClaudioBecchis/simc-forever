@@ -1,4 +1,0 @@
-Trivial: Warning: Unknown option 'class' with value 'mage', ignoring
-Trivial: Warning: Unknown option 'level' with value '60', ignoring
-Trivial: Warning: Unknown option 'talents' with value '', ignoring
-Nothing to sim! SimulationCraft 160-01 for World of Warcraft 1.60.1.71346 Live (hotfix 2026-12-10/71346)
