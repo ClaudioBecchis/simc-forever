@@ -45,6 +45,7 @@ void priest( player_t* p )
   default_->add_action( "shadow_word_death" );
   default_->add_action( "penance" );
   default_->add_action( "starshards" );
+  default_->add_action( "inner_focus" );
   default_->add_action( "mind_flay" );
   default_->add_action( "smite" );
 }
