@@ -1,6 +1,25 @@
-# Sacerdote Ombra - livello 60 - talenti dal preset WoWSims (ui/specs/priest/dps/defaults.siml, decodificati da proto/priest.proto) - nudo (nessun equipaggiamento)
+# Sacerdote Ombra - livello 60 - talenti dal preset WoWSims (ui/specs/priest/dps/defaults.siml, decodificati da proto/priest.proto) - gear WoWSims in fondo
 priest="Sacerdote-Ombra"
 level=60
 race=human
 spec=shadow
 class_talents=130578:5/130577:3/130575:2/130573:1/130570:3/130596:3/137843:5/130560:4/130559:2/130558:2/130555:1/130554:2/130552:5/130549:1/130550:3/130553:1/130548:2/130547:5/130546:1
+
+# Equipaggiamento: gear del preset WoWSims Ombra (ui/specs/priest/dps/defaults.siml), id da engine/dbc/generated/item_data.inc
+# Suffissi casuali (of Shadow Wrath), enchant e gemme NON modellati: id base dell'oggetto
+head=,id=22267
+neck=,id=22403
+shoulder=,id=226955
+back=,id=272411
+chest=,id=14136
+wrist=,id=13409
+hands=,id=14146
+waist=,id=18405
+legs=,id=10252
+feet=,id=10247
+finger1=,id=12543
+finger2=,id=21563
+trinket1=,id=272438
+trinket2=,id=13968
+main_hand=,id=13937
+ranged=,id=13396

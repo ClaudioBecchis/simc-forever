@@ -1,0 +1,25 @@
+# Sacerdote Disciplina lv60 - talenti scelti da noi (NON dal preset WoWSims: non esiste preset Disciplina). Gear WoWSims Ombra (non specifico Disciplina).
+priest="Sacerdote-Disciplina"
+level=60
+race=human
+spec=discipline
+class_talents=130563:1/130565:1/130573:1/130570:3/130577:3/130579:2/130578:5/130575:2/130571:3/130566:5/130572:3/130574:2
+
+# Equipaggiamento: gear del preset WoWSims Ombra (ui/specs/priest/dps/defaults.siml), id da engine/dbc/generated/item_data.inc
+# Suffissi casuali (of Shadow Wrath), enchant e gemme NON modellati: id base dell'oggetto
+head=,id=22267
+neck=,id=22403
+shoulder=,id=226955
+back=,id=272411
+chest=,id=14136
+wrist=,id=13409
+hands=,id=14146
+waist=,id=18405
+legs=,id=10252
+feet=,id=10247
+finger1=,id=12543
+finger2=,id=21563
+trinket1=,id=272438
+trinket2=,id=13968
+main_hand=,id=13937
+ranged=,id=13396
