@@ -40,8 +40,15 @@ struct hunter_t final : public parse_player_effects_t
   struct buffs_t
   {
     buff_t* aspect_of_the_hawk = nullptr;
+    buff_t* hunters_mark       = nullptr;
     buff_t* rapid_fire         = nullptr;
   } buff;
+
+  struct
+  {
+    // Sniper Shot (talent Sniper Shot, spell 1310687)
+    player_talent_t sniper_shot;
+  } talent;
 
   struct
   {
@@ -50,6 +57,8 @@ struct hunter_t final : public parse_player_effects_t
     spell_ranks_t aimed_shot;
     spell_ranks_t multi_shot;
     spell_ranks_t serpent_sting;
+    spell_ranks_t hunters_mark;
+    spell_ranks_t sniper_shot;
   } rank;
 };
 
@@ -213,6 +222,40 @@ struct multi_shot_t : public hunter_ranged_t
   }
 };
 
+struct sniper_shot_t : public hunter_ranged_t
+{
+  sniper_shot_t( hunter_t* player, util::string_view options_str )
+    : hunter_ranged_t( "sniper_shot", player, player->rank.sniper_shot.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  bool ready() override
+  {
+    // Only castable with the talent taken (the APL line stays valid without it).
+    if ( !p()->talent.sniper_shot.ok() )
+      return false;
+
+    return hunter_ranged_t::ready();
+  }
+};
+
+struct hunters_mark_t : public hunter_spell_t
+{
+  hunters_mark_t( hunter_t* player, util::string_view options_str )
+    : hunter_spell_t( "hunters_mark", player, player->rank.hunters_mark.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  void execute() override
+  {
+    hunter_spell_t::execute();
+
+    p()->buff.hunters_mark->trigger();
+  }
+};
+
 struct rapid_fire_t : public hunter_spell_t
 {
   rapid_fire_t( hunter_t* player, util::string_view options_str )
@@ -286,6 +329,18 @@ void hunter_t::init_spells()
     spell_container_t().set_spell( 425736 ),
     spell_container_t().set_spell( 425737 ),
   };
+  rank.hunters_mark = { this,
+    spell_container_t().set_spell( 1130 ),
+    spell_container_t().set_spell( 14323 ),
+    spell_container_t().set_spell( 14324 ),
+    spell_container_t().set_spell( 14325 ),
+  };
+  rank.sniper_shot = { this,
+    spell_container_t().set_spell( 1310687 ),
+    spell_container_t().set_spell( 1310785 ),
+  };
+
+  talent.sniper_shot = find_talent_spell( talent_tree::CLASS, 1310687 );
 }
 
 void hunter_t::init_base_stats()
@@ -343,6 +398,8 @@ action_t* hunter_t::create_action( util::string_view name, util::string_view opt
   if ( name == "serpent_sting" )      return new serpent_sting_t( this, options_str );
   if ( name == "aspect_of_the_hawk" ) return new aspect_of_the_hawk_t( this, options_str );
   if ( name == "rapid_fire" )         return new rapid_fire_t( this, options_str );
+  if ( name == "hunters_mark" )       return new hunters_mark_t( this, options_str );
+  if ( name == "sniper_shot" )        return new sniper_shot_t( this, options_str );
 
   return base_t::create_action( name, options_str );
 }
@@ -350,6 +407,14 @@ action_t* hunter_t::create_action( util::string_view name, util::string_view opt
 void hunter_t::create_buffs()
 {
   buff.aspect_of_the_hawk = make_buff<stat_buff_t>( this, "aspect_of_the_hawk", rank.aspect_of_the_hawk.find_rank()->spell() );
+
+  // Hunter's Mark: +Ranged Attack Power for the hunter (effect 2, data value per rank) for the mark's duration.
+  // Modelled on the player (single target): the 'Unknown(127)' aura is not parsed automatically.
+  {
+    const spell_data_t* mark = rank.hunters_mark.find_rank()->spell();
+    buff.hunters_mark        = make_buff<stat_buff_t>( this, "hunters_mark", mark )
+                            ->add_stat( STAT_RANGED_ATTACK_POWER, mark->effectN( 2 ).base_value() );
+  }
 
   // Rapid Fire: +40% attack speed via haste pct (drives auto_attack_speed for Auto Shot).
   buff.rapid_fire = make_buff( this, "rapid_fire", find_spell( 3045 ) )

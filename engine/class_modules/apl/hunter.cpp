@@ -38,13 +38,17 @@ void hunter( player_t* p )
 
   precombat->add_action( "aspect_of_the_hawk" );
 
+  // Ordine della rotazione "turret" di WoWSims (ui/specs/hunter/dps/apls/turret.apl.siml): Serpent Sting,
+  // Arcane Shot, Aimed Shot, Sniper Shot per ultimo. Multi-Shot solo con piu' bersagli.
   default_->add_action( "auto_shot" );
   default_->add_action( "aspect_of_the_hawk,if=!buff.aspect_of_the_hawk.up" );
-  default_->add_action( "rapid_fire" );
+  default_->add_action( "hunters_mark,if=!buff.hunters_mark.up" );
+  default_->add_action( "rapid_fire,if=time>=5" );
   default_->add_action( "serpent_sting,if=!ticking" );
-  default_->add_action( "aimed_shot" );
-  default_->add_action( "multi_shot,if=spell_targets>=2" );
   default_->add_action( "arcane_shot" );
+  default_->add_action( "multi_shot,if=spell_targets>=2" );
+  default_->add_action( "aimed_shot" );
+  default_->add_action( "sniper_shot" );
 }
 //hunter_apl_end
 }  // namespace hunter_apl
