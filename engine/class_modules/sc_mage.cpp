@@ -1476,9 +1476,13 @@ void mage_t::create_buffs()
   // Arcane Blast stacking buff — spell 400573 (stackable, max_stacks, 10s duration)
   // Ogni stack: +spell damage pari a % di Intelletto + mana cost aumentato
   // Nessun expire-at-max: i dati dicono "stacks up to 4 times, lasts 18 s".
+  // Refresh disabilitato: increment() altrimenti rinnovava i 18s a ogni Arcane Blast (durata media 47s nel
+  // report), mentre la durata parte dal primo stack ("lasts 18 s from time of initial application",
+  // WoWSims arcane_blast.go: Activate solo se inattiva, poi AddStack).
   buff.arcane_blast_stacks = make_buff(
     this, "arcane_blast_stacks", find_spell( 400573 )
-  )->set_max_stack( find_spell( 400573 )->max_stacks() );
+  )->set_max_stack( find_spell( 400573 )->max_stacks() )
+   ->set_refresh_behavior( buff_refresh_behavior::DISABLED );
 }
 
 void mage_t::init_special_effects()
