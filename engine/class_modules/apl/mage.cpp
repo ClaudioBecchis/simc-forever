@@ -168,6 +168,10 @@ void mage( player_t* p )
   if ( p->sim->overrides.arcane_intellect != 0 )
     precombat->add_action( "arcane_intellect" );
 
+  // Mage Armor (dal livello 34): armatura di default di WoWSims, +50% rigenerazione durante il lancio
+  if ( p->true_level >= 34 )
+    precombat->add_action( "mage_armor" );
+
   // Snapshot stats before rotation
   precombat->add_action( "snapshot_stats" );
 

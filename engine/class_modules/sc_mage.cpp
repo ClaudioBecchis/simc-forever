@@ -883,6 +883,33 @@ struct arcane_intellect_t : public mage_spell_t
 };
 
 // ---------------------------------------------------------------------------
+// Mage Armor — autobuff prima del combattimento (grado piu' alto per livello)
+// ---------------------------------------------------------------------------
+struct mage_armor_t : public mage_spell_t
+{
+  mage_armor_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "mage_armor", player, player->rank.mage_armor.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  bool ready() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    if ( !data().ok() || p->buff.mage_armor->check() )
+      return false;
+    return mage_spell_t::ready();
+  }
+
+  void execute() override
+  {
+    mage_spell_t::execute();
+    static_cast<mage_t*>( this->player )->buff.mage_armor->trigger();
+  }
+};
+
+// ---------------------------------------------------------------------------
 // Arcane Brilliance — buff di Intelletto raid
 // ---------------------------------------------------------------------------
 struct arcane_brilliance_t : public mage_spell_t
@@ -1374,6 +1401,13 @@ void mage_t::init_spells()
     spell_container_t().set_spell(412538 ),  // 60 - rank 1 (DoT fire damage on fire crit)
   };
 
+  // Mage Armor: grade 1 (lv34) to grade 3 (lv58)
+  rank.mage_armor = { this,
+    spell_container_t().set_spell(  6117 ),  // 34 - rank 1
+    spell_container_t().set_spell( 22782 ),  // 46 - rank 2
+    spell_container_t().set_spell( 22783 ),  // 58 - rank 3
+  };
+
   // Arcane Intellect — buff Intelletto (lv1)
   rank.arcane_intellect = { this,
     spell_container_t().set_spell( 1459 ),  // 1  - rank 1 (3600s duration)
@@ -1447,6 +1481,9 @@ void mage_t::init_action_list()
 void mage_t::create_buffs()
 {
   player_t::create_buffs();
+
+  // Mage Armor — armatura di default del Mago in WoWSims (DefaultMageArmor = Mage Armor), 30 min
+  buff.mage_armor = make_buff( this, "mage_armor", rank.mage_armor.find_rank()->spell() );
 
   // Clearcasting buff — spell 12536 (15s, -100% mana cost)
   buff.clearcasting = make_buff( this, "clearcasting", find_spell( 12536 ) );
@@ -1639,6 +1676,16 @@ void mage_t::proc_winters_chill( player_t* target )
   double chance = 0.20 * buff.talent_winters_chill.rank();
   if ( sim->rng().roll( chance ) )
     get_target_data( target )->debuff.winters_chill->trigger();
+}
+
+// Mage Armor, effect 2 (Allow Mana Regen While Casting 50%): si somma ad Arcane Meditation; il motore limita
+// il totale al 100% (min(1, x) in resource_regen_per_second, come WoWSims min(SpiritRegenRateCasting, 1)).
+double mage_t::composite_mana_regen_while_casting() const
+{
+  double m = player_t::composite_mana_regen_while_casting();
+  if ( buff.mage_armor && buff.mage_armor->check() )
+    m += buff.mage_armor->data().effectN( 2 ).percent();
+  return m;
 }
 
 void mage_t::reset()
@@ -2123,6 +2170,8 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
     return new arcane_intellect_t( this, options_str );
   if ( name == "arcane_brilliance" )
     return new arcane_brilliance_t( this, options_str );
+  if ( name == "mage_armor" )
+    return new mage_armor_t( this, options_str );
 
   // Presence of Mind — spell 12043, -100% cast time sul prossimo spell (cooldown 180s)
   if ( name == "presence_of_mind" )

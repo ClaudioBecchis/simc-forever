@@ -33,6 +33,7 @@ struct mage_t final : public player_t
   void create_buffs() override;
   void init_special_effects() override;
   void reset() override;
+  double composite_mana_regen_while_casting() const override;
 
   target_specific_t<mage_td_t> target_data;
 
@@ -67,6 +68,7 @@ struct mage_t final : public player_t
     spell_ranks_t pyroblast;
     spell_ranks_t ice_lance;
     spell_ranks_t ignite;
+    spell_ranks_t mage_armor;
   } rank;
 
   struct
@@ -102,6 +104,7 @@ struct mage_t final : public player_t
     buff_t* combustion = nullptr;
     buff_t* shatter_crit = nullptr;   // Shatter crit bonus buff
     buff_t* ice_barrier = nullptr;    // Ice Barrier absorb buff
+    buff_t* mage_armor = nullptr;     // Mage Armor (6117/22782/22783): effect 2, rigenerazione durante il lancio
     player_talent_t talent_ignite;    // Ignite talent (11119) — grants the DoT mechanic
     action_t* ignite_spell_action = nullptr;  // residual Ignite DoT (spell 412538), created in init_spells()
     int32_t consecutive_fire_crits = 0;  // Hot Streak: consecutive fire crits (reset by non-crit)
