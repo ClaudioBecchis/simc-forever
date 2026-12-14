@@ -5,6 +5,8 @@
 
 namespace warlock
 {
+struct warlock_t;
+
 struct warlock_t final : public player_t
 {
   warlock_t( sim_t* sim, util::string_view name, race_e r = RACE_NONE ) :
@@ -30,11 +32,33 @@ struct warlock_t final : public player_t
 
   struct
   {
+    spell_ranks_t bane_of_agony;
+    spell_ranks_t bane_of_doom;
     spell_ranks_t corruption;
+    spell_ranks_t curse_of_the_elements;
+    spell_ranks_t death_coil;
     spell_ranks_t firebolt;
     spell_ranks_t immolate;
+    spell_ranks_t incinerate;
+    spell_ranks_t conflagrate;
+    spell_ranks_t life_tap;
     spell_ranks_t shadow_bolt;
+    spell_ranks_t shadowburn;
+    spell_ranks_t siphon_life;
   } rank;
+
+  // Class-tree talents. The spec is read from them in warlock_apl::warlock().
+  struct
+  {
+    player_talent_t conflagrate;
+    player_talent_t demonic_brand;
+    player_talent_t incinerate;
+    player_talent_t shadowburn;
+    player_talent_t siphon_life;
+    player_talent_t wrack;
+  } talent;
+
+  gain_t* gain_life_tap = nullptr;
 };
 
 struct warlock_module_t : public module_t
@@ -104,6 +128,115 @@ struct corruption_t : public warlock_spell_t
     warlock_spell_t( "corruption", player, player->rank.corruption.find_rank()->spell() )
   {
     parse_options( options_str );
+  }
+};
+
+// Curse of Agony (Bane of Agony in the SimC data)
+struct bane_of_agony_t : public warlock_spell_t
+{
+  bane_of_agony_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "bane_of_agony", player, player->rank.bane_of_agony.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// Curse of Doom (Bane of Doom in the SimC data)
+struct bane_of_doom_t : public warlock_spell_t
+{
+  bane_of_doom_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "bane_of_doom", player, player->rank.bane_of_doom.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// Curse of the Elements: applies the engine target debuff (debuffs.curse_of_the_elements of the target).
+struct curse_of_the_elements_t : public warlock_spell_t
+{
+  curse_of_the_elements_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "curse_of_the_elements", player, player->rank.curse_of_the_elements.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    warlock_spell_t::execute();
+    // Engine target debuff: its +% damage taken is applied by the player core (player.cpp).
+    target->debuffs.curse_of_the_elements->trigger();
+  }
+};
+
+// Siphon Life (class talent)
+struct siphon_life_t : public warlock_spell_t
+{
+  siphon_life_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "siphon_life", player, player->rank.siphon_life.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// Incinerate (class talent)
+struct incinerate_t : public warlock_spell_t
+{
+  incinerate_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "incinerate", player, player->rank.incinerate.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// Conflagrate (class talent): instant, 10s cooldown, consumes the target's Immolate in-game
+struct conflagrate_t : public warlock_spell_t
+{
+  conflagrate_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "conflagrate", player, player->rank.conflagrate.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// Shadowburn (class talent): instant, 15s cooldown
+struct shadowburn_t : public warlock_spell_t
+{
+  shadowburn_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "shadowburn", player, player->rank.shadowburn.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// Death Coil: 120s cooldown
+struct death_coil_t : public warlock_spell_t
+{
+  death_coil_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "death_coil", player, player->rank.death_coil.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// Life Tap: converts health into mana. The amount is the rank's Dummy effect value, paid as health and gained as mana.
+struct life_tap_t : public warlock_spell_t
+{
+  double amount = 0.0;
+
+  life_tap_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "life_tap", player, player->rank.life_tap.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    harmful = false;
+    amount = data().effectN( 1 ).average( player );
+  }
+
+  void execute() override
+  {
+    warlock_spell_t::execute();
+    p()->resource_loss( RESOURCE_HEALTH, amount, nullptr, this );
+    p()->resource_gain( RESOURCE_MANA, amount, p()->gain_life_tap, this );
   }
 };
 
@@ -257,6 +390,24 @@ action_t* warlock_t::create_action( util::string_view name, util::string_view op
     return new immolate_t( this, options_str );
   if ( name == "corruption" )
     return new corruption_t( this, options_str );
+  if ( name == "bane_of_agony" )
+    return new bane_of_agony_t( this, options_str );
+  if ( name == "bane_of_doom" )
+    return new bane_of_doom_t( this, options_str );
+  if ( name == "curse_of_the_elements" )
+    return new curse_of_the_elements_t( this, options_str );
+  if ( name == "siphon_life" )
+    return new siphon_life_t( this, options_str );
+  if ( name == "incinerate" )
+    return new incinerate_t( this, options_str );
+  if ( name == "conflagrate" )
+    return new conflagrate_t( this, options_str );
+  if ( name == "shadowburn" )
+    return new shadowburn_t( this, options_str );
+  if ( name == "death_coil" )
+    return new death_coil_t( this, options_str );
+  if ( name == "life_tap" )
+    return new life_tap_t( this, options_str );
 
   if ( name == "summon_imp" )
     return new summon_imp_t( this, options_str );
@@ -283,6 +434,21 @@ void warlock_t::init_spells()
 {
   player_t::init_spells();
 
+  // Ranks are the classic rank IDs from the SimC spell data, verified with spell_query.
+  // find_rank() picks the highest rank usable at the player's level.
+  rank.bane_of_agony = { this,
+    spell_container_t().set_spell(   980 ),
+    spell_container_t().set_spell(  1014 ),
+    spell_container_t().set_spell(  6217 ),
+    spell_container_t().set_spell( 11711 ),
+    spell_container_t().set_spell( 11712 ),
+    spell_container_t().set_spell( 11713 ),
+  };
+
+  rank.bane_of_doom = { this,
+    spell_container_t().set_spell(  603 ),
+  };
+
   rank.corruption = { this,
     spell_container_t().set_spell(   172 ),
     spell_container_t().set_spell(  6222 ),
@@ -291,6 +457,19 @@ void warlock_t::init_spells()
     spell_container_t().set_spell( 11671 ),
     spell_container_t().set_spell( 11672 ),
     spell_container_t().set_spell( 25311 ),
+  };
+
+  rank.curse_of_the_elements = { this,
+    spell_container_t().set_spell(  440892 ),
+    spell_container_t().set_spell( 1311676 ),
+    spell_container_t().set_spell( 1311677 ),
+    spell_container_t().set_spell( 1311680 ),
+  };
+
+  rank.death_coil = { this,
+    spell_container_t().set_spell(  6789 ),
+    spell_container_t().set_spell( 17925 ),
+    spell_container_t().set_spell( 17926 ),
   };
 
   rank.firebolt = { this,
@@ -314,6 +493,28 @@ void warlock_t::init_spells()
     spell_container_t().set_spell( 25309 ),
   };
 
+  rank.incinerate = { this,
+    spell_container_t().set_spell( 412758 ),  // lv40
+    spell_container_t().set_spell( 1293812 ), // lv50
+    spell_container_t().set_spell( 1293813 ), // lv60
+  };
+
+  rank.conflagrate = { this,
+    spell_container_t().set_spell( 17962 ),  // lv40
+    spell_container_t().set_spell( 18930 ),  // lv48
+    spell_container_t().set_spell( 18931 ),  // lv54
+    spell_container_t().set_spell( 18932 ),  // lv60
+  };
+
+  rank.life_tap = { this,
+    spell_container_t().set_spell(  1454 ),
+    spell_container_t().set_spell(  1455 ),
+    spell_container_t().set_spell(  1456 ),
+    spell_container_t().set_spell( 11687 ),
+    spell_container_t().set_spell( 11688 ),
+    spell_container_t().set_spell( 11689 ),
+  };
+
   rank.shadow_bolt = { this,
     spell_container_t().set_spell(   686 ),
     spell_container_t().set_spell(   695 ),
@@ -326,6 +527,31 @@ void warlock_t::init_spells()
     spell_container_t().set_spell( 11661 ),
     spell_container_t().set_spell( 25307 ),
   };
+
+  rank.shadowburn = { this,
+    spell_container_t().set_spell( 17877 ),
+    spell_container_t().set_spell( 18867 ),
+    spell_container_t().set_spell( 18868 ),
+    spell_container_t().set_spell( 18869 ),
+    spell_container_t().set_spell( 18870 ),
+    spell_container_t().set_spell( 18871 ),
+  };
+
+  rank.siphon_life = { this,
+    spell_container_t().set_spell( 18265 ),
+    spell_container_t().set_spell( 18879 ),
+    spell_container_t().set_spell( 18880 ),
+    spell_container_t().set_spell( 18881 ),
+  };
+
+  talent.conflagrate    = find_talent_spell( talent_tree::CLASS, "Conflagrate" );
+  talent.demonic_brand  = find_talent_spell( talent_tree::CLASS, "Demonic Brand" );
+  talent.incinerate     = find_talent_spell( talent_tree::CLASS, "Incinerate" );
+  talent.shadowburn     = find_talent_spell( talent_tree::CLASS, "Shadowburn" );
+  talent.siphon_life    = find_talent_spell( talent_tree::CLASS, "Siphon Life" );
+  talent.wrack          = find_talent_spell( talent_tree::CLASS, "Wrack" );
+
+  gain_life_tap = get_gain( "life_tap" );
 
   parse_all_class_passives();
   parse_all_passive_talents();

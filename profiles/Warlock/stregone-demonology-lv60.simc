@@ -1,0 +1,7 @@
+# Demonologia: build WoWSims Demo (Fire Brand), talentsString 011-0305003201220301351-0050055003
+# Profilo lv60 per il modulo Stregone (sc_warlock.cpp). Nessun equipaggiamento: confronto relativo tra specializzazioni.
+warlock="Stregone_Demonology"
+level=60
+race=undead
+spec=demonology
+class_talents=130609:3/130613:5/130616:5/130618:5/130620:1/130621:5/130622:1/130623:3/130626:3/130627:2/130628:2/130629:2/130630:1/130633:3/130636:5/130638:3/130654:1/130655:1
