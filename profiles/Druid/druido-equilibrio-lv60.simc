@@ -1,0 +1,5 @@
+druid="Equilibrio"
+level=60
+race=night_elf
+# Talenti dal preset WoWSims Balance (ui/specs/druid/balance/defaults.siml: "5532220115001321--5553", 51 punti)
+class_talents=129583:5/129584:5/129585:3/129591:2/129587:2/129589:2/129588:1/129590:1/129592:5/129594:1/129595:3/129596:2/129597:1/129617:5/129618:5/129582:5/129580:3
