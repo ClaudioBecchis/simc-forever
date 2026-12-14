@@ -28,6 +28,10 @@ struct shaman_t final : public player_t
   double composite_melee_attack_power() const override;
   void invalidate_cache( cache_e c ) override;
 
+  // Maelstrom Weapon per-stack modifiers from spell 408505 (effect 1: cast time, effect 3: damage)
+  double maelstrom_cast_mod() const;
+  double maelstrom_damage_mod() const;
+
   action_t* create_action( util::string_view name, util::string_view options_str ) override;
   void init_action_list() override;
 
@@ -37,6 +41,11 @@ struct shaman_t final : public player_t
     buff_t* rockbiter_weapon = nullptr;
 
     buff_t* strength_of_earth = nullptr;
+
+    // Maelstrom Weapon stacks (WoWSims: maelstromWeaponAura), up to 5, 30 s
+    buff_t* maelstrom_weapon = nullptr;
+    // Stormstrike: next Lightning Bolt / Chain Lightning / Earth Shock takes +20% damage
+    buff_t* stormstrike_empower = nullptr;
   } buff;
 
   struct talents_t
@@ -47,6 +56,9 @@ struct shaman_t final : public player_t
 
     // Row 2
     player_talent_t mental_dexterity;
+
+    // Row 6
+    player_talent_t maelstrom_weapon;
   } talent;
 
   action_t* flametongue_attack = nullptr;
@@ -58,6 +70,8 @@ struct shaman_t final : public player_t
     spell_ranks_t flametongue_weapon;
     spell_ranks_t rockbiter_weapon;
     spell_ranks_t strength_of_earth_totem;
+    spell_ranks_t lightning_bolt;
+    spell_ranks_t chain_lightning;
   } rank;
 };
 
@@ -166,11 +180,32 @@ void shaman_t::init_spells()
     spell_container_t().set_spell( 10442 ).set_aura( 10441 ),
     spell_container_t().set_spell( 25361 ).set_aura( 25362 )
   );
+  // Lightning Bolt ranks 1-10 (WoWSims: lightningBoltRanks; rank 8 = 10392, rank 10 = 15208)
+  rank.lightning_bolt = spell_ranks_t( this,
+    spell_container_t().set_spell( 403 ),
+    spell_container_t().set_spell( 529 ),
+    spell_container_t().set_spell( 548 ),
+    spell_container_t().set_spell( 915 ),
+    spell_container_t().set_spell( 943 ),
+    spell_container_t().set_spell( 6041 ),
+    spell_container_t().set_spell( 10391 ),
+    spell_container_t().set_spell( 10392 ),
+    spell_container_t().set_spell( 15207 ),
+    spell_container_t().set_spell( 15208 )
+  );
+  // Chain Lightning ranks 1-4 (rank 4 = 10605)
+  rank.chain_lightning = spell_ranks_t( this,
+    spell_container_t().set_spell( 421 ),
+    spell_container_t().set_spell( 930 ),
+    spell_container_t().set_spell( 2860 ),
+    spell_container_t().set_spell( 10605 )
+  );
 
   parse_all_class_passives();
   parse_all_passive_talents();
 
   talent.mental_dexterity = find_talent_spell( talent_tree::CLASS, "Mental Dexterity" );
+  talent.maelstrom_weapon = find_talent_spell( talent_tree::CLASS, "Maelstrom Weapon" );
 }
 
 double shaman_t::composite_melee_attack_power() const
@@ -180,6 +215,16 @@ double shaman_t::composite_melee_attack_power() const
   ap += std::floor( talent.mental_dexterity->effectN( 1 ).percent() * cache.intellect() );
 
   return ap;
+}
+
+double shaman_t::maelstrom_cast_mod() const
+{
+  return find_spell( 408505, SPEC_NONE )->effectN( 1 ).percent();
+}
+
+double shaman_t::maelstrom_damage_mod() const
+{
+  return find_spell( 408505, SPEC_NONE )->effectN( 3 ).percent();
 }
 
 void shaman_t::invalidate_cache( cache_e c )
@@ -196,12 +241,38 @@ void shaman_t::invalidate_cache( cache_e c )
 
 // TODO: Shared shock abstraction?
 
+// Stormstrike empower: Lightning Bolt, Chain Lightning and Earth Shock take the bonus of the next
+// Stormstrike (WoWSims: the aura consumed by these spells, 20% from the Stormstrike effect 2)
+struct stormstrike_nature_spell_t : public shaman_spell_t
+{
+  stormstrike_nature_spell_t( util::string_view name, shaman_t* player, const spell_data_t* s ) :
+    shaman_spell_t( name, player, s )
+  {}
+
+  double composite_da_multiplier( const action_state_t* state ) const override
+  {
+    double m = shaman_spell_t::composite_da_multiplier( state );
+
+    if ( p()->buff.stormstrike_empower->check() )
+      m *= 1.0 + p()->buff.stormstrike_empower->default_value;
+
+    return m;
+  }
+
+  void execute() override
+  {
+    shaman_spell_t::execute();
+
+    p()->buff.stormstrike_empower->expire();
+  }
+};
+
 // Earth Shock
 
-struct earth_shock_t : public shaman_spell_t
+struct earth_shock_t : public stormstrike_nature_spell_t
 {
   earth_shock_t( shaman_t* player, util::string_view options_str ) :
-    shaman_spell_t( "earth_shock", player, player->rank.earth_shock.find_rank()->spell() )
+    stormstrike_nature_spell_t( "earth_shock", player, player->rank.earth_shock.find_rank()->spell() )
   {
     parse_options( options_str );
 
@@ -221,6 +292,95 @@ struct flame_shock_t : public shaman_spell_t
 
     cooldown           = player->get_cooldown( "shock" );
     cooldown->duration = data().cooldown();
+  }
+};
+
+// ==========================================================================
+// Lightning Bolt
+// Maelstrom Weapon: each stack takes 20% off the cast time and cost and adds 15% damage (408505
+// effects 1 and 3), up to five stacks; the cast consumes them. Enhancement APL casts it at five.
+
+struct lightning_bolt_t : public stormstrike_nature_spell_t
+{
+  lightning_bolt_t( shaman_t* player, util::string_view options_str ) :
+    stormstrike_nature_spell_t( "lightning_bolt", player, player->rank.lightning_bolt.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  double maelstrom_stacks() const
+  {
+    if ( !p()->talent.maelstrom_weapon.ok() )
+      return 0;
+
+    return p()->buff.maelstrom_weapon->check();
+  }
+
+  timespan_t execute_time() const override
+  {
+    timespan_t t = shaman_spell_t::execute_time();
+
+    if ( maelstrom_stacks() > 0 )
+      t *= 1.0 + maelstrom_stacks() * p()->maelstrom_cast_mod();
+
+    return t;
+  }
+
+  double composite_da_multiplier( const action_state_t* state ) const override
+  {
+    double m = stormstrike_nature_spell_t::composite_da_multiplier( state );
+
+    if ( maelstrom_stacks() > 0 )
+      m *= 1.0 + maelstrom_stacks() * p()->maelstrom_damage_mod();
+
+    return m;
+  }
+
+  void execute() override
+  {
+    stormstrike_nature_spell_t::execute();
+
+    if ( maelstrom_stacks() > 0 )
+      p()->buff.maelstrom_weapon->expire();
+  }
+};
+
+// Chain Lightning
+
+struct chain_lightning_t : public stormstrike_nature_spell_t
+{
+  chain_lightning_t( shaman_t* player, util::string_view options_str ) :
+    stormstrike_nature_spell_t( "chain_lightning", player, player->rank.chain_lightning.find_rank()->spell() )
+  {
+    parse_options( options_str );
+
+    cooldown           = player->get_cooldown( "chain_lightning" );
+    cooldown->duration = data().cooldown();
+  }
+};
+
+// Stormstrike (melee, instant; +20% damage from the next nature spell via stormstrike_nature_spell_t)
+
+struct stormstrike_t : public shaman_attack_t
+{
+  stormstrike_t( shaman_t* player, util::string_view options_str ) :
+    shaman_attack_t( "stormstrike", player, player->find_spell( 17364, SPEC_NONE ) )
+  {
+    parse_options( options_str );
+
+    weapon             = &player->equipped_weapons[ SLOT_MAIN_HAND ];
+    weapon_multiplier  = 1.0;   // Weapon Damage% effect 3 = 100
+    normalize_weapon_speed = true;
+    cooldown           = player->get_cooldown( "stormstrike" );
+    cooldown->duration = data().cooldown();
+  }
+
+  void impact( action_state_t* state ) override
+  {
+    shaman_attack_t::impact( state );
+
+    if ( result_is_hit( state->result ) )
+      p()->buff.stormstrike_empower->trigger();
   }
 };
 
@@ -361,6 +521,14 @@ struct shaman_melee_t : public shaman_attack_t
 
     if ( result_is_hit( state->result ) && p()->buff.flametongue_weapon->check() )
       p()->flametongue_attack->execute_on_target( state->target );
+
+    // Maelstrom Weapon: PPM from the talent (408498 effect 2) scaled to this weapon's speed
+    if ( result_is_hit( state->result ) && p()->talent.maelstrom_weapon.ok() )
+    {
+      double ppm   = p()->talent.maelstrom_weapon->effectN( 2 ).base_value();
+      double speed = weapon->swing_time.total_seconds();
+      p()->buff.maelstrom_weapon->trigger( 1, buff_t::DEFAULT_VALUE(), ppm * speed / 60.0 );
+    }
   }
 };
 
@@ -404,6 +572,13 @@ action_t* shaman_t::create_action( util::string_view name, util::string_view opt
   if ( name == "flame_shock" )
     return new flame_shock_t( this, options_str );
 
+  if ( name == "lightning_bolt" )
+    return new lightning_bolt_t( this, options_str );
+  if ( name == "chain_lightning" )
+    return new chain_lightning_t( this, options_str );
+  if ( name == "stormstrike" )
+    return new stormstrike_t( this, options_str );
+
   if ( name == "flametongue_weapon" )
     return new flametongue_weapon_t( this, options_str );
   if ( name == "rockbiter_weapon" )
@@ -425,6 +600,15 @@ void shaman_t::create_buffs()
   auto soet_rank = rank.strength_of_earth_totem.find_rank();
   buff.strength_of_earth = make_buff<stat_buff_t>( this, "strength_of_earth", soet_rank->aura() )
     ->set_duration( soet_rank->spell()->duration() );
+
+  const spell_data_t* mw = find_spell( 408505, SPEC_NONE );
+  buff.maelstrom_weapon = make_buff( this, "maelstrom_weapon", mw )
+    ->set_max_stack( 5 );
+
+  const spell_data_t* stormstrike = find_spell( 17364, SPEC_NONE );
+  buff.stormstrike_empower = make_buff( this, "stormstrike_empower" )
+    ->set_duration( stormstrike->duration() )
+    ->set_default_value( stormstrike->effectN( 2 ).percent() );
 }
 
 void shaman_t::create_actions()

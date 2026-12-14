@@ -1,0 +1,7 @@
+# Sciamano Elementale lv60 — rotazione WoWSims elemental/defaults.siml (Chain Lightning, Lightning Bolt, Flame Shock)
+# Talenti: il preset WoWSims (5500331023001351-05500001-053) usa un formato che simc non legge: i talenti
+# non sono convertiti (vedi _istruzioni/ANALISI_sciamano.md). Nessun talento di Potenziamento.
+shaman="SciElem"
+level=60
+race=skyborne_horde
+spec=elemental
