@@ -1,9 +1,25 @@
 # Ladro Subterfugio lv60 - preset WoWSims "Subtlety Hemo" (talenti WoWSims: 00530301-320003-005233031321001151)
 # Talenti tradotti in Entry:rank di SimC Forever (spell_query=talent.class=rogue), ordine per colonna
-# Armi: pugnali (Vorpal Dagger 15245 main, Ebon Shiv 7947 off), dai dati item_data.inc
+# Equipaggiamento: set WoWSims "hemo" (ui/specs/rogue/dps/gear_sets/hemo.gear.json), id da engine/dbc/generated/item_data.inc
+# Armi: Felstriker 12590 (main) e Distracting Dagger 18392 (off), pugnali. Nessun encantamento (WoWSims li ha; non modellati qui).
 rogue="LadroSubterfugio"
 level=60
 race=human
 class_talents=130451:5/130450:3/130468:3/130447:1/130437:3/130470:2/130466:3/130489:5/130474:2/130485:3/130478:3/130484:3/130472:1/130481:3/130482:2/130483:1/130475:1/130477:1/130479:5/137864:1
-main_hand=,id=15245
-off_hand=,id=7947
+head=,id=226829
+neck=,id=15411
+shoulders=,id=226826
+back=,id=272414
+chest=,id=252483
+wrists=,id=226830
+hands=,id=15063
+waist=,id=272395
+legs=,id=15062
+feet=,id=226831
+finger1=,id=19325
+finger2=,id=272408
+trinket1=,id=11815
+trinket2=,id=22321
+main_hand=,id=12590
+off_hand=,id=18392
+ranged=,id=18323
