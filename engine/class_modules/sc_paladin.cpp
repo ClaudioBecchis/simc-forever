@@ -772,6 +772,66 @@ struct seal_of_fury_t : public paladin_seal_t
   }
 };
 
+// Seal of Command (talent): white melee hits proc 20424 (Holy, 70% weapon damage); Judgement deals 20966.
+struct seal_of_command_t : public paladin_seal_t
+{
+  struct judgement_of_command_t : public paladin_spell_t
+  {
+    judgement_of_command_t( paladin_t* player ) : paladin_spell_t( "judgement_of_command", player, player->find_spell( 20966 ) )
+    {
+      background = true;
+    }
+  };
+
+  struct seal_of_command_damage_t : public paladin_spell_t
+  {
+    seal_of_command_damage_t( paladin_t* player ) : paladin_spell_t( "seal_of_command_damage", player, player->find_spell( 20424 ) )
+    {
+      background = true;
+      weapon     = &( player->equipped_weapons[ SLOT_MAIN_HAND ] );
+    }
+  };
+
+  action_t* damage_action;
+  seal_of_command_t( paladin_t* player, util::string_view options_str )
+    : paladin_seal_t( player, "seal_of_command", player->rank.seal_of_command, SEAL_OF_COMMAND )
+  {
+    parse_options( options_str );
+
+    damage_action = new seal_of_command_damage_t( player );
+    add_child( damage_action );
+
+    judgement_action = new judgement_of_command_t( player );
+    add_child( judgement_action );
+  }
+
+  bool ready() override
+  {
+    return p()->talent.seal_of_command->ok() && paladin_seal_t::ready();
+  }
+
+  void initialize_procs() override
+  {
+    const auto driver    = new special_effect_t( p() );
+    driver->name_str     = data().name_cstr();
+    driver->spell_id     = data().id();
+    driver->proc_chance_ = 1.0;
+
+    p()->special_effects.push_back( driver );
+
+    auto cb = new dbc_proc_callback_t( p(), *driver );
+    cb->activate_with_buff( seal_buff, true );
+    cb->proc_action = damage_action;
+  }
+
+  void execute() override
+  {
+    paladin_seal_t::execute();
+
+    p()->current_seal_judgement = judgement_action;
+  }
+};
+
 struct devotion_aura_t : public paladin_spell_t
 {
   devotion_aura_t( paladin_t* player, util::string_view options_str )
@@ -1207,6 +1267,8 @@ action_t* paladin_t::create_action( util::string_view name, util::string_view op
     return new seal_of_righteousness_t( this, options_str );
   if ( name == "seal_of_fury" )
     return new seal_of_fury_t( this, options_str );
+  if ( name == "seal_of_command" && talent.seal_of_command->ok() )
+    return new seal_of_command_t( this, options_str );
 
   // auras
   if ( name == "devotion_aura" )
@@ -1235,6 +1297,7 @@ void paladin_t::create_buffs()
       make_buff( this, "seal_of_light", rank.seal_of_light.find_rank()->spell() );
   buff.seal_expression_buffs[ SEAL_OF_FURY ] =
       make_buff( this, "seal_of_fury", rank.seal_of_fury.find_rank()->spell() );
+  buff.seal_expression_buffs[ SEAL_OF_COMMAND ] = make_buff( this, "seal_of_command", find_spell( 20920 ) );
   buff.seal_expression_buffs[ SEAL_OF_RIGHTEOUSNESS ] =
       make_buff( this, "seal_of_righteousness", rank.seal_of_righteousness.find_rank()->spell() );
   buff.seal_expression_buffs[ SEAL_OF_JUSTICE ] =
