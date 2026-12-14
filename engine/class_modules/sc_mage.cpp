@@ -839,11 +839,16 @@ struct evocation_tick_t : public mage_spell_t
     harmful = false;
   }
 
+  // Durante il canale: effect 2 (Allow Mana Regen While Casting 100%) rende piena la rigenerazione da Spirito,
+  // effect 1 (+1500%) la moltiplica per 16 insieme alla base (come WoWSims evocation.go / mana.go). Il motore
+  // aggiunge gia' la rigenerazione normale (ridotta dalla regola dei 5 s): il tick aggiunge la differenza.
   void execute() override
   {
-    auto p = static_cast<mage_t*>( this->player );
+    auto p      = static_cast<mage_t*>( this->player );
     double secs = this->data().effectN( 3 ).period().total_seconds();
-    double bonus = this->data().effectN( 1 ).percent() * p->resource_regen_per_second( RESOURCE_MANA ) * secs;
+    double full = p->resources.base_regen_per_second[ RESOURCE_MANA ] +
+                  p->mana_regen_from_spirit() * p->composite_resource_regen_multiplier( RESOURCE_MANA );
+    double bonus = ( ( 1.0 + this->data().effectN( 1 ).percent() ) * full - p->resource_regen_per_second( RESOURCE_MANA ) ) * secs;
     p->resource_gain( RESOURCE_MANA, bonus, p->get_gain( "evocation" ) );
   }
 };
