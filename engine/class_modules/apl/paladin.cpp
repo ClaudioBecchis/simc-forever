@@ -38,6 +38,22 @@ void paladin( player_t* p )
 
   precombat->add_action( "retribution_aura" );
 
+  // Retribution (Unsealed Wrath): Seal of Command is the main seal and Judgement is cast under it.
+  // Routed by talent, like the other spec-specific rotations.
+  if ( p->find_talent_spell( talent_tree::CLASS, "Unsealed Wrath" )->ok() )
+  {
+    default_->add_action( "auto_attack" );
+    default_->add_action( "seal_of_command,if=!buff.seal_of_command.up" );
+    default_->add_action( "judgement,if=buff.seal_of_command.up" );
+    default_->add_action( "holy_strike" );
+    default_->add_action( "consecration" );
+    default_->add_action( "holy_wrath" );
+    default_->add_action( "exorcism" );
+    default_->add_action( "holy_light,if=target.health.deficit>=crit_heal" );
+    default_->add_action( "flash_of_light,if=target.health.deficit>=crit_heal" );
+    return;
+  }
+
   default_->add_action( "auto_attack" );
   default_->add_action( "holy_shield" );
   default_->add_action( "consecration" );
