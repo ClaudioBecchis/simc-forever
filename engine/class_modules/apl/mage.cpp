@@ -50,16 +50,11 @@ void fire_rotation( action_priority_list_t* default_, mage_t* m )
   // Pyroblast — quando Hot Streak attivo (istantaneo)
   default_->add_action( "pyroblast,if=buff.hot_streak.up" );
 
-  // Fireball — main cast quando Heating Up e Hot Streak non attivi
-  default_->add_action( "fireball,if=!buff.heating_up.up&&!buff.hot_streak.up" );
+  // Fire Blast — sul cooldown: crit di fuoco che alimentano Heating Up / Hot Streak e Combustion
+  default_->add_action( "fire_blast,if=cooldown.fire_blast.up" );
 
-  // Scorch — filler: main fire damage spell when fireball is on cooldown
-  // (Improved Scorch debuff non e' APL-visible, quindi senza condizione)
-  default_->add_action( "scorch" );
-
-  // Fire Blast — usa Heating Up extra stack quando Heating Up attivo
-  if ( m->buff.talent_heating_up.ok() )
-    default_->add_action( "fire_blast,if=buff.heating_up.up" );
+  // Fireball — filler principale. Scorch NON e' filler: senza Improved Scorch (non modellato) non serve.
+  default_->add_action( "fireball" );
 
   // Flamestrike / Blast Wave — AoE disabilitati in single-target: t.target_count non disponibile in SimC 1.60
 }
@@ -114,15 +109,14 @@ void arcane_rotation( action_priority_list_t* default_, mage_t* m )
   if ( m->buff.talent_presence_of_mind.ok() )
     default_->add_action( "presence_of_mind,if=cooldown.presence_of_mind.up" );
 
-  // Arcane Missiles — channel quando triggerato (pronto)
+  // Arcane Missiles — canalizza: il miglior danno per mana con i dati attuali (misurato: AM > AB con stack)
   default_->add_action( "arcane_missiles" );
 
-  // Arcane Blast — main cast (sempre disponibile per il Mago)
-  default_->add_action( "arcane_blast" );
-
-  // Arcane Wrath — filler quando Arcane Power non attivo (istantaneo)
-  // Filler naturale: cast breve, damage decente
+  // Arcane Wrath — filler istantaneo/breve quando AM non e' disponibile
   default_->add_action( "arcane_wrath" );
+
+  // Arcane Blast — fallback. Stack DBC 400573: +12% Int SP, +100% costo mana per stack (max 4): costoso, usato per ultimo.
+  default_->add_action( "arcane_blast" );
 }
 
 // ---------------------------------------------------------------------------

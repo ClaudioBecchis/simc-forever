@@ -6,6 +6,7 @@
 #include "simulationcraft.hpp"
 #include "action/parse_effects.hpp"
 #include "action/dbc_proc_callback.hpp"
+#include "action/residual_action.hpp"
 
 #include "class_modules/apl/mage.hpp"
 #include "sim/cooldown.hpp"
@@ -41,6 +42,23 @@ public:
   template <typename... Args>
   mage_action_t( Args&&... args ) : ab( std::forward<Args>( args )... ) {}
 
+  // Fire damage hooks run at impact (correct timing for travel-time spells):
+  // Ignite (fire crit) and Combustion (fire hit stacks / crit counter).
+  void impact( action_state_t* s ) override
+  {
+    ab::impact( s );
+    p()->fire_damage_impact( this, s );
+  }
+
+  // Combustion: +10% fire crit chance per stack while the buff is active.
+  double composite_crit_chance() const override
+  {
+    double c = ab::composite_crit_chance();
+    if ( dbc::is_school( this->get_school(), SCHOOL_FIRE ) )
+      c += p()->combustion_crit_bonus();
+    return c;
+  }
+
   mage_t* p()
   { return debug_cast<mage_t*>( this->player ); }
 
@@ -49,6 +67,17 @@ public:
 };
 
 using mage_spell_t = mage_action_t<spell_t>;
+
+// Ignite DoT (spell 412538: 4s, tick ogni 2s). Il danno totale e' m1% del crit di fuoco
+// (m1 = 8/16/24/32/40% per rank di 11119); gestito con residual_action::trigger(),
+// che somma il residuo e rinfresca la durata (rolling).
+struct ignite_t : public residual_action::residual_periodic_action_t<spell_t>
+{
+  ignite_t( mage_t* player ) :
+    residual_action::residual_periodic_action_t<spell_t>( "ignite", player, player->find_spell( 412538 ) )
+  {
+  }
+};
 
 // ---------------------------------------------------------------------------
 // Fireball
@@ -67,24 +96,8 @@ struct fireball_t : public mage_spell_t
 
     spell_t::execute();
 
-    // Fire Vulnerability debuff: on hit, apply +3%/rank Fire damage taken
-    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
-      p->proc_improved_scorch( this->target );
-
-    // Shatter: +crit vs Frozen targets (WoWSims: isFrozen() = Fingers of Frost up)
-    if ( p->buff.talent_shatter.ok() && p->is_frozen() )
-      p->base.spell_crit_chance += p->shatter_crit_value();
-
-    // Heating Up: track consecutive fire crits
-    if ( this->execute_state->result == RESULT_CRIT )
-      p->proc_heating_up();
-
-    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
-    if ( this->execute_state->result == RESULT_CRIT )
-    {
-      p->buff.ignite_crit_amount = this->execute_state->result_total;
-      p->apply_ignite( this->target );
-    }
+    // Hot Streak / Heating Up: crit counters (Pyroblast cast-time stacks)
+    p->proc_heating_up( this->execute_state );
 
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -114,9 +127,7 @@ struct frostbolt_t : public mage_spell_t
     p->proc_master_of_elements( this->last_resource_cost );
 
     // Winter's Chill: apply debuff on hit (DBC callback handles this)
-    // Shatter: +crit vs Frozen targets (WoWSims: isFrozen() = Fingers of Frost up)
-    if ( p->buff.talent_shatter.ok() && p->is_frozen() )
-      p->base.spell_crit_chance += p->shatter_crit_value();
+    // Shatter (+crit vs Frozen) non modellato: il vecchio codice accumulava crit a ogni cast.
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
     p->trigger_fingers_of_frost();
@@ -142,20 +153,8 @@ struct scorch_t : public mage_spell_t
 
     spell_t::execute();
 
-    // Fire Vulnerability debuff: on hit, apply +3%/rank Fire damage taken
-    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
-      p->proc_improved_scorch( this->target );
-
-    // Heating Up: track consecutive fire crits
-    if ( this->execute_state->result == RESULT_CRIT )
-      p->proc_heating_up();
-
-    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
-    if ( this->execute_state->result == RESULT_CRIT )
-    {
-      p->buff.ignite_crit_amount = this->execute_state->result_total;
-      p->apply_ignite( this->target );
-    }
+    // Hot Streak / Heating Up: crit counters
+    p->proc_heating_up( this->execute_state );
 
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -181,21 +180,8 @@ struct fire_blast_t : public mage_spell_t
 
     spell_t::execute();
 
-    // Fire Blast grants an extra Heating Up stack on hit, or 2 stacks on crit
-    if ( p->buff.talent_heating_up.ok() )
-    {
-      if ( this->execute_state->result == RESULT_CRIT )
-        p->proc_heating_up();
-      else if ( this->execute_state->result == RESULT_HIT )
-        p->proc_fire_blast_extra_stack();
-    }
-
-    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
-    if ( this->execute_state->result == RESULT_CRIT )
-    {
-      p->buff.ignite_crit_amount = this->execute_state->result_total;
-      p->apply_ignite( this->target );
-    }
+    // Hot Streak / Heating Up: Fire Blast e' una delle sorgenti di crit contate
+    p->proc_heating_up( this->execute_state );
 
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -239,9 +225,7 @@ struct cone_of_cold_t : public mage_spell_t
     p->proc_master_of_elements( this->last_resource_cost );
 
     // Winter's Chill: apply debuff on hit (DBC callback handles this)
-    // Shatter: +crit vs Frozen targets (WoWSims: isFrozen() = Fingers of Frost up)
-    if ( p->buff.talent_shatter.ok() && p->is_frozen() )
-      p->base.spell_crit_chance += p->shatter_crit_value();
+    // Shatter non modellato (vedi frostbolt_t).
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
     p->trigger_fingers_of_frost();
@@ -292,13 +276,6 @@ struct flamestrike_t : public mage_spell_t
     auto p = static_cast<mage_t*>( this->player );
 
     spell_t::execute();
-
-    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
-    if ( this->execute_state->result == RESULT_CRIT )
-    {
-      p->buff.ignite_crit_amount = this->execute_state->result_total;
-      p->apply_ignite( this->target );
-    }
 
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -351,9 +328,7 @@ struct blizzard_t : public mage_spell_t
     p->proc_master_of_elements( this->last_resource_cost );
 
     // Winter's Chill: apply debuff on hit (DBC callback handles this)
-    // Shatter: +crit vs Frozen targets (WoWSims: isFrozen() = Fingers of Frost up)
-    if ( p->buff.talent_shatter.ok() && p->is_frozen() )
-      p->base.spell_crit_chance += p->shatter_crit_value();
+    // Shatter non modellato (vedi frostbolt_t).
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
     p->trigger_fingers_of_frost();
@@ -402,9 +377,8 @@ struct frostfire_bolt_t : public mage_spell_t
 
     spell_t::execute();
 
-    // Frostfire Bolt counts for Heating Up (fire school crit)
-    if ( this->execute_state->result == RESULT_CRIT )
-      p->proc_heating_up();
+    // Frostfire Bolt counts for Heating Up / Hot Streak (fire school crit)
+    p->proc_heating_up( this->execute_state );
 
     // Master of Elements: refund mana on fire/frost crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -427,22 +401,34 @@ struct arcane_blast_t : public mage_spell_t
     parse_options( options_str );
   }
 
+  // Dati DBC 400573: ogni cast di Arcane Blast aggiunge uno stack (max 4, durata 18s).
+  // Per stack: +12% dell'Intelletto come danno da incantesimi, +100% costo mana di Arcane Blast.
+  double stacks() const
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    return p->buff.arcane_blast_stacks ? p->buff.arcane_blast_stacks->check() : 0;
+  }
+
+  double composite_total_spell_power() const override
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    return mage_spell_t::composite_total_spell_power() + 0.12 * p->intellect() * stacks();
+  }
+
+  double cost() const override
+  {
+    return mage_spell_t::cost() * ( 1.0 + 1.00 * stacks() );
+  }
+
   void execute() override
   {
     auto p = static_cast<mage_t*>( this->player );
 
     spell_t::execute();
 
-    // Apply Arcane Blast stacking buff (spell 400573) on successful hit
-    // The buff increases spell damage per stack and mana cost
-    if ( this->execute_state->result == RESULT_HIT ||
-         this->execute_state->result == RESULT_CRIT )
-    {
-      if ( p->buff.arcane_blast_stacks && p->buff.arcane_blast_stacks->up() )
-        p->buff.arcane_blast_stacks->trigger();
-      else if ( p->buff.arcane_blast_stacks && !p->buff.arcane_blast_stacks->up() )
-        p->buff.arcane_blast_stacks->trigger();
-    }
+    // Ogni cast (non solo gli hit) aggiunge uno stack, effetto usato dal cast successivo
+    if ( p->buff.arcane_blast_stacks )
+      p->buff.arcane_blast_stacks->trigger();
 
     p->proc_clearcasting();
   }
@@ -471,30 +457,26 @@ struct pyroblast_t : public mage_spell_t
     parse_options( options_str );
   }
 
+  // Hot Streak: cast istantaneo. Heating Up: -25%/stack del cast time (max 3).
+  timespan_t execute_time() const override
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    if ( p->buff.hot_streak && p->buff.hot_streak->up() )
+      return 0_ms;
+    return mage_spell_t::execute_time() * p->heating_up_cast_multiplier();
+  }
+
   void execute() override
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Hot Streak: consuma per rendere Pyroblast istantaneo
-    if ( p->buff.hot_streak && p->buff.hot_streak->up() )
-      p->buff.hot_streak->expire();
-
+    // Il cast time (e quindi Hot Streak / Heating Up) viene letto da spell_t::execute():
+    // i buff si consumano dopo, a cast iniziato.
     spell_t::execute();
 
-    // Fire Vulnerability debuff (Pyroblast is a fire spell too)
-    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
-      p->proc_improved_scorch( this->target );
-
-    // Heating Up: track consecutive fire crits
-    if ( this->execute_state->result == RESULT_CRIT )
-      p->proc_heating_up();
-
-    // Ignite: fire crit applies DoT (WoWSims: trigger on fire school crit)
-    if ( this->execute_state->result == RESULT_CRIT )
-    {
-      p->buff.ignite_crit_amount = this->execute_state->result_total;
-      p->apply_ignite( this->target );
-    }
+    if ( p->buff.hot_streak && p->buff.hot_streak->up() )
+      p->buff.hot_streak->expire();
+    p->buff.heating_up_stacks = 0;
 
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -514,27 +496,28 @@ struct combustion_t : public mage_spell_t
     mage_spell_t( "combustion", player, player->find_spell( 11129 ) )
   {
     parse_options( options_str );
-    // Self-buff: nessun target necessario, nessun hit check
-    background = true;
+    // Self-buff: nessun danno, nessun target. Il cooldown (180s) parte quando il buff finisce
+    // (Cooldown On Event): non lo avvia spell_t::execute(), lo avvia mage_t::fire_damage_impact().
+    harmful = false;
+  }
+
+  bool ready() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    if ( p->buff.combustion_active )
+      return false;
+    return mage_spell_t::ready();
   }
 
   void execute() override
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Se il buff è già attivo, non rilanciare
-    if ( p->buff.combustion && p->buff.combustion->up() )
-      return;
-
-    // Resetta contatore critici all'attivazione
-    p->buff.combustion_crit_count = 0;
-
-    // Attiva il buff direttamente (nessun cast/hit)
-    // execute() senza chance: buff garantito al cooldown disponibile
-    if ( p->buff.combustion )
-      p->buff.combustion->execute();
+    // Attiva: stack a 0, durata fino a n crit non periodici di fuoco (n = 3, "Stacks 3 initial" di 11129)
+    p->buff.combustion_active     = true;
+    p->buff.combustion_stacks     = 0;
+    p->buff.combustion_crits_left = static_cast<int32_t>( this->data().initial_stacks() );
   }
-
 };
 
 // ---------------------------------------------------------------------------
@@ -726,8 +709,7 @@ struct fireball_ao_t : public arcane_spell_t {
   void execute() override {
     auto p = static_cast<mage_t*>( this->player );
     spell_t::execute();
-    if ( this->execute_state->result == RESULT_CRIT )
-      p->proc_heating_up();
+    p->proc_heating_up( this->execute_state );
     p->proc_master_of_elements( this->last_resource_cost );
     p->proc_clearcasting();
   }
@@ -754,10 +736,7 @@ struct scorch_ao_t : public arcane_spell_t {
   void execute() override {
     auto p = static_cast<mage_t*>( this->player );
     spell_t::execute();
-    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result == RESULT_HIT )
-      p->proc_improved_scorch( this->target );
-    if ( this->execute_state->result == RESULT_CRIT )
-      p->proc_heating_up();
+    p->proc_heating_up( this->execute_state );
     p->proc_master_of_elements( this->last_resource_cost );
     p->proc_clearcasting();
   }
@@ -840,8 +819,9 @@ struct ice_barrier_t : public mage_spell_t
     if ( p->buff.ice_barrier && p->buff.ice_barrier->up() )
       return;
 
-    // spell_t::execute() applica buff assorbente + avvia cooldown (30s)
-    spell_t::execute();
+    // Ice Barrier e' un assorbimento (Absorb Damage, nessun danno): NON chiamare spell_t::execute(),
+    // che contava il valore dello scudo come danno DPS (~10% del DPS Gelo). Si avvia solo il cooldown (30s).
+    cooldown->start( data().cooldown() );
   }
 };
 
@@ -1107,7 +1087,10 @@ void mage_t::init_spells()
   buff.talent_pyroblast = find_talent_spell( talent_tree::CLASS, 11366 );
   buff.talent_master_of_elements = find_talent_spell( talent_tree::CLASS, 29074 );
   buff.talent_critical_mass = find_talent_spell( talent_tree::CLASS, 11115 );
-  buff.talent_ignite = find_talent_spell( talent_tree::CLASS, 23920 );
+  // Ignite talent = spell 11119 (DBC). Il vecchio id 23920 non esiste: Ignite non si attivava mai.
+  buff.talent_ignite = find_talent_spell( talent_tree::CLASS, 11119 );
+  if ( buff.talent_ignite.ok() )
+    buff.ignite_spell_action = new ignite_t( this );
 
   // Rileva talenti Gelo
   buff.talent_ice_lance = find_talent_spell( talent_tree::CLASS, 1312002 );
@@ -1174,10 +1157,10 @@ void mage_t::create_buffs()
 
   // Arcane Blast stacking buff — spell 400573 (stackable, max_stacks, 10s duration)
   // Ogni stack: +spell damage pari a % di Intelletto + mana cost aumentato
+  // Nessun expire-at-max: i dati dicono "stacks up to 4 times, lasts 18 s".
   buff.arcane_blast_stacks = make_buff(
     this, "arcane_blast_stacks", find_spell( 400573 )
-  )->set_max_stack( find_spell( 400573 )->max_stacks() )
-   ->set_expire_at_max_stack( true );
+  )->set_max_stack( find_spell( 400573 )->max_stacks() );
 }
 
 void mage_t::init_special_effects()
@@ -1186,56 +1169,9 @@ void mage_t::init_special_effects()
 
   using trigger_type = dbc_proc_callback_t::trigger_fn_type;
 
-  // ---------------------------------------------------------------------------
-  // Heating Up — fire crit → consecutive_fire_crits++ → at 2: Hot Streak
-  // ---------------------------------------------------------------------------
-  if ( buff.talent_heating_up.ok() )
-  {
-    auto* driver = new special_effect_t( this );
-    driver->name_str     = buff.talent_heating_up->name_cstr();
-    driver->spell_id     = buff.talent_heating_up->id();
-    driver->proc_chance_ = 1.0;
-    special_effects.push_back( driver );
-
-    callbacks.register_callback_trigger_function(
-      driver->spell_id, trigger_type::CONDITION,
-      []( auto, auto, auto, const action_state_t* s, auto ) {
-        return dbc::is_school( s->action->get_school(), SCHOOL_FIRE ) && s->result == RESULT_CRIT;
-      } );
-
-    callbacks.register_callback_execute_function(
-      driver->spell_id, [ this ]( auto, auto, auto, auto ) { proc_heating_up(); } );
-
-    new dbc_proc_callback_t( this, *driver );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Master of Elements — fire/frost crit → mana refund
-  // ---------------------------------------------------------------------------
-  if ( buff.talent_master_of_elements.ok() )
-  {
-    auto* driver = new special_effect_t( this );
-    driver->name_str     = buff.talent_master_of_elements->name_cstr();
-    driver->spell_id     = buff.talent_master_of_elements->id();
-    driver->proc_chance_ = 1.0;
-    special_effects.push_back( driver );
-
-    callbacks.register_callback_trigger_function(
-      driver->spell_id, trigger_type::CONDITION,
-      []( auto, auto, auto, const action_state_t* s, auto ) {
-        return ( dbc::is_school( s->action->get_school(), SCHOOL_FIRE ) ||
-                 dbc::is_school( s->action->get_school(), SCHOOL_FROST ) ) &&
-               s->result == RESULT_CRIT;
-      } );
-
-    callbacks.register_callback_execute_function(
-      driver->spell_id,
-      [ this ]( auto, auto, auto, const action_state_t* s ) {
-        proc_master_of_elements( s->action->last_resource_cost );
-      } );
-
-    new dbc_proc_callback_t( this, *driver );
-  }
+  // Heating Up / Hot Streak e Master of Elements: nessun driver DBC — sono chiamati
+  // direttamente dai cast (proc_heating_up in execute, proc_master_of_elements in execute).
+  // Il driver DBC duplicava il conteggio.
 
   // ---------------------------------------------------------------------------
   // Fingers of Frost — frost hit → apply buff (2 charges, instant frostbolt)
@@ -1372,33 +1308,29 @@ void mage_t::proc_clearcasting()
  * Quando un fire spell critta, incrementa consecutive_fire_crits.
  * A 2 stack: applica Hot Streak (48108) e resetta il contatore.
  */
-void mage_t::proc_heating_up()
+void mage_t::proc_heating_up( const action_state_t* s )
 {
-  if ( !buff.talent_heating_up.ok() )
+  // Dati DBC (48108): 2 crit di fuoco consecutivi con Fireball, Fire Blast, Scorch, Living Bomb, Frostfire Bolt
+  // → Pyroblast istantaneo. Un hit non critico azzera la sequenza.
+  // Chance del proc non modellata (DBC proc chance 101%): trattata come 100%. TODO: verifica in gioco.
+  if ( !s )
     return;
 
-  ++buff.consecutive_fire_crits;
-
-  if ( buff.consecutive_fire_crits >= 2 )
+  if ( s->result != RESULT_CRIT )
   {
-    // Hot Streak: rendi Pyroblast istantaneo
-    if ( buff.hot_streak )
-      buff.hot_streak->trigger();
     buff.consecutive_fire_crits = 0;
-  }
-}
-
-/*
- * Fire Blast granta un'ulteriore stack per Heating Up quando colpisce (anche senza crit).
- */
-void mage_t::proc_fire_blast_extra_stack()
-{
-  if ( !buff.talent_heating_up.ok() || !buff.heating_up )
     return;
+  }
 
-  ++buff.consecutive_fire_crits;
+  if ( buff.talent_heating_up.ok() )
+  {
+    // Heating Up (400624 / 400625): ogni crit non periodico riduce il cast time della prossima Pyroblast
+    // del 25%, max 3 stack, durata 20s (non modellata la scadenza: TODO).
+    if ( buff.heating_up_stacks < 3 )
+      ++buff.heating_up_stacks;
+  }
 
-  if ( buff.consecutive_fire_crits >= 2 )
+  if ( ++buff.consecutive_fire_crits >= 2 )
   {
     if ( buff.hot_streak )
       buff.hot_streak->trigger();
@@ -1540,66 +1472,64 @@ void mage_t::proc_improved_scorch( player_t* target )
  * il valore memorizzato invece di ricalcolare il bonus critico.
  * ==========================================================================
  */
-struct ignite_spell_t : public spell_t
-{
-  ignite_spell_t( mage_t* player, util::string_view options_str,
-                  const spell_data_t* s )
-    : spell_t( "ignite", player, s )
-  {
-    parse_options( options_str );
-    // Il DoT si applica solo su target (harmful)
-    harmful     = true;
-    background  = true; // background: non entra nella lista APL foreground
-    trigger_gcd = 0_ms; // nessun GCD per un proc DoT
-  }
-
-  // Override di calculate_tick_amount: il danno del DoT è il fire damage del crit
-  // che lo ha attivato, diviso per il numero di tick della spell.
-  double calculate_tick_amount( action_state_t* state, double dot_multiplier ) const override
-  {
-    auto p = static_cast<mage_t*>( this->player );
-    double crit_amount = p->buff.ignite_crit_amount;
-    double amount = crit_amount;
-
-    // Il danno totale del DoT e' il fire damage del crit, suddiviso sui tick
-    // (rolling: un nuovo crit sovrascrive i tick rimanenti con il nuovo totale)
-    // Ignite WotLK: 8s duration / 2s tick = 4 tick — hardcodato per sicurezza
-    int tick_count = 4;
-
-    amount = crit_amount / tick_count;
-
-    // Arrotonda a 3 decimali come fa il motore SimC
-    amount = std::round( amount * 1000.0 ) * 0.001;
-    amount *= dot_multiplier;
-
-    state->result_raw = amount;
-    state->result_total = amount;
-    return amount;
-  }
-};
 
 /* ==========================================================================
  * apply_ignite — applica il DoT Ignite su un target quando un fire spell critta
  * ==========================================================================
  */
-void mage_t::apply_ignite( player_t* target )
+void mage_t::apply_ignite( player_t* target, double crit_amount )
 {
-  // Ignite attivo solo se talento è preso
-  if ( !buff.talent_ignite.ok() )
+  if ( !buff.talent_ignite.ok() || !buff.ignite_spell_action || crit_amount <= 0.0 )
     return;
 
-  // Usa la spell persistente creata in init_spells() — evita dangling pointer.
-  // execute() chiama trigger_dot() che salva dot->current_action = this.
-  // Se la spell fosse stack-allocata, verrebbe distrutta al ritorno e il
-  // pointer nel dot sarebbe dangling quando il DoT ticka.
-  if ( !buff.ignite_spell_action )
+  // m1 = 8% per rank (talent 11119 rank 1..5 → 8..40%)
+  double pct = 0.08 * buff.talent_ignite.rank();
+  residual_action::trigger( buff.ignite_spell_action, target, crit_amount * pct );
+}
+
+/* ==========================================================================
+ * Hook a impact() dei danni di fuoco (diretti): Ignite su crit, stack di Combustion.
+ * ==========================================================================
+ */
+void mage_t::fire_damage_impact( action_t* a, action_state_t* s )
+{
+  if ( !dbc::is_school( a->get_school(), SCHOOL_FIRE ) )
+    return;
+  if ( s->result != RESULT_HIT && s->result != RESULT_CRIT )
     return;
 
-  buff.ignite_spell_action->set_target( target );
+  // Combustion: ogni hit di fuoco aggiunge uno stack (+10% crit, max 10); ogni crit consuma
+  // una carica. Finito il conteggio di crit, il buff finisce e parte il cooldown (180s).
+  if ( buff.combustion_active )
+  {
+    if ( buff.combustion_stacks < 10 )
+      ++buff.combustion_stacks;
 
-  // Esegui la spell: per istantaneo, execute() chiama impact() subito,
-  // che chiama trigger_dot() per creare e avviare il DoT.
-  buff.ignite_spell_action->execute();
+    if ( s->result == RESULT_CRIT && --buff.combustion_crits_left <= 0 )
+    {
+      buff.combustion_active = false;
+      buff.combustion_stacks = 0;
+      get_cooldown( "combustion" )->start( find_spell( 11129 )->cooldown() );
+    }
+  }
+
+  // Ignite: crit di fuoco
+  if ( s->result == RESULT_CRIT )
+    apply_ignite( s->target, s->result_amount );
+}
+
+double mage_t::combustion_crit_bonus() const
+{
+  if ( !buff.combustion_active )
+    return 0.0;
+  return 0.10 * buff.combustion_stacks;
+}
+
+double mage_t::heating_up_cast_multiplier() const
+{
+  if ( !buff.talent_heating_up.ok() )
+    return 1.0;
+  return 1.0 - 0.25 * buff.heating_up_stacks;
 }
 
 action_t* mage_t::create_action( util::string_view name, util::string_view options_str )
