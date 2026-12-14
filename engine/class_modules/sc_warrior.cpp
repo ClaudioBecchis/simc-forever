@@ -198,6 +198,7 @@ struct warrior_t final : public parse_player_effects_t
 
     buff_t* battle_shout = nullptr;
     buff_t* bloodrage    = nullptr;
+    buff_t* anger_management = nullptr;
 
     buff_t* cleave_queued        = nullptr;
     buff_t* heroic_strike_queued = nullptr;
@@ -1443,6 +1444,20 @@ void warrior_t::create_buffs()
                               rank.bloodrage.find_rank()->buff() )
                         ->set_tick_callback( [ this ]( buff_t*, int, timespan_t ) {
                             resource_gain( RESOURCE_RAGE, 1.0, get_gain( "bloodrage" ) ); } );
+
+  // Anger Management (spell 12296): "Generates $m2 Rage every $m3 sec while in combat"
+  // ($m2 = effect 2 base value, $m3 = effect 3 base value), read from the talent data.
+  if ( talent.anger_management->ok() )
+  {
+    buff.anger_management =
+        make_buff( this, "anger_management" )
+            ->set_period( timespan_t::from_seconds( talent.anger_management->effectN( 3 ).base_value() ) )
+            ->set_tick_callback( [ this ]( buff_t*, int, timespan_t ) {
+              resource_gain( RESOURCE_RAGE, talent.anger_management->effectN( 2 ).base_value(),
+                             get_gain( "anger_management" ) );
+            } );
+    register_combat_begin( buff.anger_management );
+  }
 
   parse_effects( spell.battle_stance_passive, PARSE_PASSIVE,
                  [ this ] { return buff.battle_stance->check() > 0; } );

@@ -1,0 +1,25 @@
+warrior="Arms"
+level=60
+race=human
+class_talents=130688:3/130686:3/130684:3/130682:2/130681:1/130680:3/130679:1/130678:3/130677:2/137214:2/130675:1/130674:5/137850:2/130671:1/130668:5/130669:5/130667:5/130662:2/130704:2
+
+# Gear: set WoWSims prebis (ID oggetto, senza enchant)
+head=,id=12640
+neck=,id=15411
+shoulder=,id=22241
+back=,id=272414
+chest=,id=252484
+wrist=,id=13400
+hands=,id=15063
+waist=,id=272403
+legs=,id=15062
+feet=,id=226857
+finger1=,id=272408
+finger2=,id=19325
+trinket1=,id=22321
+trinket2=,id=13965
+main_hand=,id=647
+ranged=,id=19107
+
+# Due bersagli: sim option desired_targets (crea un secondo nemico Dummy_Enemy_1). Sweeping Strikes non ancora implementata.
+desired_targets=2
