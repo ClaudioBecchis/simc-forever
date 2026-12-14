@@ -472,14 +472,26 @@ struct arcane_missiles_t : public mage_spell_t
     tick_action = new arcane_missiles_tick_t( player );
   }
 
-  // Missile Barrage (400589): prossimo Arcane Missiles -50% durata canalizzata e -100% costo (dati DBC).
-  double execute_time_pct_multiplier() const override
+  // Missile Barrage (400589): il canale preso con il buff dura -50% (effect 1) e i missili partono ogni
+  // 400588 effect 2 / 10 = 0.5s invece di 1s: stessi 5 missili in meta' tempo (come WoWSims). Il canale
+  // legge tick e durata dal flag, impostato a ogni lancio prima di spell_t::execute().
+  bool barrage_channel = false;
+
+  double dot_duration_pct_multiplier( const action_state_t* s ) const override
   {
-    double m = mage_spell_t::execute_time_pct_multiplier();
+    double m = mage_spell_t::dot_duration_pct_multiplier( s );
     auto p   = static_cast<const mage_t*>( this->player );
-    if ( p->buff.missile_barrage && p->buff.missile_barrage->up() )
+    if ( barrage_channel )
       m *= 1.0 + p->buff.missile_barrage->data().effectN( 1 ).percent();
     return m;
+  }
+
+  timespan_t tick_time( const action_state_t* s ) const override
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    if ( barrage_channel && p->buff.talent_missile_barrage.ok() )
+      return timespan_t::from_seconds( p->buff.talent_missile_barrage->effectN( 2 ).base_value() / 10.0 );
+    return mage_spell_t::tick_time( s );
   }
 
   double cost_pct_multiplier() const override
@@ -495,6 +507,7 @@ struct arcane_missiles_t : public mage_spell_t
   {
     auto p = static_cast<mage_t*>( this->player );
     bool barrage = p->buff.missile_barrage && p->buff.missile_barrage->up();
+    barrage_channel = barrage;
 
     spell_t::execute();
 
@@ -607,6 +620,14 @@ struct arcane_wrath_t : public mage_spell_t
     mage_spell_t( "arcane_wrath", player, player->rank.arcane_wrath.find_rank()->spell() )
   {
     parse_options( options_str );
+  }
+
+  // 1326082 effect 2: "gains additional Spell Damage equal to 5% of your maximum Mana" (solo questo
+  // incantesimo, con il coefficiente dell'effetto di danno; come WoWSims arcane_wrath.go).
+  double composite_total_spell_power() const override
+  {
+    return mage_spell_t::composite_total_spell_power() +
+           data().effectN( 2 ).percent() * player->resources.max[ RESOURCE_MANA ];
   }
 
   void execute() override
