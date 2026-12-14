@@ -21,3 +21,10 @@ trinket2=,id=22321
 main_hand=,id=11684
 off_hand=,id=19321
 ranged=,id=18323
+
+# Bersaglio che attacca (Revenge si attiva solo se il guerriero viene schivato/parato/bloccato).
+# role=tank: senza un tank nel sim il tank_dummy non ha bersagli per l'auto_attack.
+role=tank
+tank_dummy=Tank_Dummy
+tank_dummy_type=weak
+target=Protection
