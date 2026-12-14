@@ -220,9 +220,13 @@ struct frostbolt_t : public mage_spell_t
 // ---------------------------------------------------------------------------
 struct scorch_t : public mage_spell_t
 {
+  // maintain_vulnerability=1: la riga dell'APL che tiene Fire Vulnerability; senza, Scorch e' il riempitivo.
+  bool maintain_vulnerability = false;
+
   scorch_t( mage_t* player, util::string_view options_str ) :
     mage_spell_t( "scorch", player, player->rank.scorch.find_rank()->spell() )
   {
+    add_option( opt_bool( "maintain_vulnerability", maintain_vulnerability ) );
     parse_options( options_str );
   }
 
@@ -231,7 +235,7 @@ struct scorch_t : public mage_spell_t
   bool ready() override
   {
     auto p = static_cast<mage_t*>( this->player );
-    if ( p->buff.talent_improved_scorch.ok() && this->target )
+    if ( maintain_vulnerability && p->buff.talent_improved_scorch.ok() && this->target )
     {
       auto& fv = p->get_target_data( this->target )->debuff.fire_vulnerability;
       if ( fv && fv->check() >= fv->max_stack() && fv->remains() > 5_s )
