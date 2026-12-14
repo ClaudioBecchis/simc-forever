@@ -11,6 +11,13 @@ class_talents=s11237:5/s11210:2/s11213:5/s400588:2/s11247:2/s11242:3/s400574:1/s
 flask=flask_of_supreme_power
 temporary_enchant=main_hand:brilliant_wizard_oil
 
+# Elisir modellati come valori TOTALI di gear (gear_* sostituisce il gear degli item, non si somma):
+#  - Greater Arcane Elixir (13454, spell 17539 eff.1): +35 spell damage -> SP gear 319 + 35 = 354
+#  - Elixir of the Whale (250348, spell 1250981 eff.2): +2% crit = 28 rating (14 rating per 1%, misurato) -> crit gear 56 + 28 = 84
+# Mageblood (20007) non usato: quell'ID in SimC e' "Holy Strength". Cibo (Baked Salmon) non ha item in item_data.
+gear_spell_power=354
+gear_crit_rating=84
+
 # Equipaggiamento (id da item_data; enchant_id = id numerico WoWSims)
 head=,id=226935,enchant_id=2544
 neck=,id=22403,enchant_id=8218

@@ -115,9 +115,10 @@ void arcane_rotation( action_priority_list_t* default_, mage_t* m )
   // Evocation — mana recovery quando <= 10%
   default_->add_action( "evocation,if=mana.pct<=10" );
 
-  // Arcane Power — +30% danno e +30% costo per 15s, sul cooldown
+  // Arcane Power — +30% danno e +30% costo per 15s. WoWSims (arcane.apl.json): le cooldown partono
+  // solo quando Missile Barrage e' attivo o Arcane Wrath e' pronto.
   if ( m->buff.talent_arcane_power.ok() )
-    default_->add_action( "arcane_power,if=cooldown.arcane_power.up" );
+    default_->add_action( "arcane_power,if=cooldown.arcane_power.up&(buff.missile_barrage.up|cooldown.arcane_wrath.up)" );
 
   // Presence of Mind — il prossimo incantesimo con cast < 10s diventa istantaneo (usato su Arcane Wrath)
   if ( m->buff.talent_presence_of_mind.ok() )

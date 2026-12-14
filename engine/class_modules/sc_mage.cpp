@@ -523,6 +523,10 @@ struct frostfire_bolt_t : public mage_spell_t
     // Frostfire Bolt counts for Heating Up / Hot Streak (fire school crit)
     p->proc_heating_up( this->execute_state );
 
+    // Missile Barrage: come Frostbolt, meta' della chance di Arcane Blast (WoWSims: Frostfire Bolt e' tra i trigger)
+    if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
+      p->proc_missile_barrage( false );
+
     // Master of Elements: refund mana on fire/frost crit
     p->proc_master_of_elements( this->last_resource_cost );
 
@@ -546,10 +550,18 @@ struct arcane_blast_t : public mage_spell_t
 
   // Dati DBC 400573: ogni cast di Arcane Blast aggiunge uno stack (max 4, durata 18s).
   // Per stack: +12% dell'Intelletto come danno da incantesimi, +100% costo mana di Arcane Blast.
-  double stacks() const
+  // Durante execute() il costo usa gli stack prima di questo cast (cost_stacks_override).
+  double cost_stacks_override = -1;
+
+  double raw_stacks() const
   {
     auto p = static_cast<const mage_t*>( this->player );
     return p->buff.arcane_blast_stacks ? p->buff.arcane_blast_stacks->check() : 0;
+  }
+
+  double stacks() const
+  {
+    return cost_stacks_override >= 0 ? cost_stacks_override : raw_stacks();
   }
 
   double cost() const override
@@ -561,9 +573,10 @@ struct arcane_blast_t : public mage_spell_t
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    spell_t::execute();
+    cost_stacks_override = raw_stacks();
 
-    // Ogni cast (non solo gli hit) aggiunge uno stack, effetto usato dal cast successivo
+    // WoWSims (arcane_blast.go): la carica di questo cast entra PRIMA del suo danno, quindi lo
+    // snapshot del danno (dentro spell_t::execute) include lo stack appena guadagnato.
     // Arcane Charges (400573): la durata (18s) parte dal primo stack; gli stack successivi non la rinnovano.
     if ( p->buff.arcane_blast_stacks )
     {
@@ -573,8 +586,13 @@ struct arcane_blast_t : public mage_spell_t
         p->buff.arcane_blast_stacks->trigger();
     }
 
-    // Missile Barrage: 20%/40% per rank su Arcane Blast
-    p->proc_missile_barrage( true );
+    spell_t::execute();
+
+    cost_stacks_override = -1;
+
+    // Missile Barrage: 20%/40% per rank su Arcane Blast, solo se il colpo va a segno (come WoWSims)
+    if ( this->execute_state && ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT ) )
+      p->proc_missile_barrage( true );
 
     p->proc_clearcasting();
   }
@@ -816,6 +834,15 @@ struct presence_of_mind_t : public mage_spell_t
   {
     parse_options( options_str );
     harmful = false;
+  }
+
+  // WoWSims (presence_of_mind.go, ExtraCastCondition): non si lancia se il buff e' gia' attivo.
+  bool ready() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    if ( p->buff.presence_of_mind && p->buff.presence_of_mind->up() )
+      return false;
+    return mage_spell_t::ready();
   }
 
   void execute() override
