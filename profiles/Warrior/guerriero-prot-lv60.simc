@@ -1,0 +1,23 @@
+warrior="Protection"
+level=60
+race=human
+class_talents=130688:3/130669:5/130667:5/130661:5/141298:1/130706:5/130699:3/130702:2/130700:1/130701:2/137848:3/130698:3/130696:1/130694:2/130695:1/130691:3/130692:5/130689:1
+
+# Gear: set WoWSims prebis (ID oggetto, senza enchant)
+head=,id=12640
+neck=,id=15411
+shoulder=,id=287022
+back=,id=272414
+chest=,id=226862
+wrist=,id=12936
+hands=,id=226861
+waist=,id=276742
+legs=,id=13498
+feet=,id=287033
+finger1=,id=272408
+finger2=,id=19325
+trinket1=,id=272437
+trinket2=,id=22321
+main_hand=,id=11684
+off_hand=,id=19321
+ranged=,id=18323
