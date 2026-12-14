@@ -1,0 +1,7 @@
+# Sciamano Potenziamento lv60 — rotazione WoWSims enhancement default build (Stormstrike, Flame Shock, Earth Shock, Maelstrom Weapon)
+# Talenti: Maelstrom Weapon 5/5 (s408498, riga 6 classe) — il resto del preset WoWSims non e' convertito (vedi ANALISI_sciamano.md)
+shaman="SciEnh"
+level=60
+race=skyborne_horde
+spec=enhancement
+class_talents=s408498:5
