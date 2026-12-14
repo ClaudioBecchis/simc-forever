@@ -1,7 +1,25 @@
 # 17 Afflizione: build WoWSims Aff (Wrack), talenti decodificati da talentsString 25500020135201351-0050203001-05
-# Profilo lv60 per il modulo Stregone (sc_warlock.cpp). Nessun equipaggiamento: confronto relativo tra specializzazioni.
+# Profilo lv60 per il modulo Stregone (sc_warlock.cpp). Equipaggiamento: set WoWSims (ID oggetto, senza enchant). Razza Orc come in WoWSims (Blood Fury).
 warlock="Stregone_Affliction"
 level=60
-race=undead
+race=orc
 spec=affliction
 class_talents=130619:5/130630:1/130632:2/130633:3/130637:5/130639:1/130640:5/130641:3/130642:1/130644:2/130646:1/130647:3/130649:2/130651:2/130654:5/130655:5/137874:5
+
+# Gear: set WoWSims aff_wrack (ID oggetto, senza enchant)
+head=,id=22267
+neck=,id=18691
+shoulder=,id=18681
+back=,id=272411
+chest=,id=14153
+wrist=,id=18497
+hands=,id=18407
+waist=,id=18405
+legs=,id=22342
+feet=,id=11822
+finger1=,id=22433
+finger2=,id=12545
+trinket1=,id=18467
+trinket2=,id=272438
+main_hand=,id=13937
+ranged=,id=13396

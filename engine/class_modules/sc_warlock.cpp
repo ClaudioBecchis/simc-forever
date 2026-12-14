@@ -14,6 +14,13 @@ struct warlock_t final : public player_t
 
   resource_e primary_resource() const override { return RESOURCE_MANA; }
 
+  void create_buffs() override;
+
+  struct
+  {
+    buff_t* amplify_curse = nullptr;  // Amplify Curse: the next Bane of Agony deals more damage
+  } buff;
+
   std::string default_potion() const override   { return warlock_apl::potion( this ); }
   std::string default_flask() const override    { return warlock_apl::flask( this ); }
   std::string default_food() const override     { return warlock_apl::food( this ); }
@@ -43,6 +50,7 @@ struct warlock_t final : public player_t
     spell_ranks_t conflagrate;
     spell_ranks_t life_tap;
     spell_ranks_t shadow_bolt;
+    spell_ranks_t searing_pain;
     spell_ranks_t shadowburn;
     spell_ranks_t siphon_life;
   } rank;
@@ -50,8 +58,10 @@ struct warlock_t final : public player_t
   // Class-tree talents. The spec is read from them in warlock_apl::warlock().
   struct
   {
+    player_talent_t amplify_curse;
     player_talent_t conflagrate;
     player_talent_t demonic_brand;
+    player_talent_t improved_life_tap;
     player_talent_t incinerate;
     player_talent_t shadowburn;
     player_talent_t siphon_life;
@@ -132,10 +142,55 @@ struct corruption_t : public warlock_spell_t
 };
 
 // Curse of Agony (Bane of Agony in the SimC data)
+// While Amplify Curse is up, the cast carries its +50% (effect 1 of 18288), snapshotted into the ticks; the buff is
+// used up by that cast.
 struct bane_of_agony_t : public warlock_spell_t
 {
   bane_of_agony_t( warlock_t* player, util::string_view options_str ) :
     warlock_spell_t( "bane_of_agony", player, player->rank.bane_of_agony.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  double composite_persistent_multiplier( const action_state_t* s ) const override
+  {
+    double m = warlock_spell_t::composite_persistent_multiplier( s );
+    if ( p()->buff.amplify_curse->check() )
+      m *= 1.0 + p()->find_spell( 18288 )->effectN( 1 ).percent();
+    return m;
+  }
+
+  void execute() override
+  {
+    const bool amplified = p()->buff.amplify_curse->check();
+    warlock_spell_t::execute();
+    if ( amplified )
+      p()->buff.amplify_curse->expire();
+  }
+};
+
+// Amplify Curse (class talent): 30s, 180s cooldown; the next Bane of Agony is amplified.
+struct amplify_curse_t : public warlock_spell_t
+{
+  amplify_curse_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "amplify_curse", player, player->find_spell( 18288 ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    warlock_spell_t::execute();
+    p()->buff.amplify_curse->trigger();
+  }
+};
+
+// Searing Pain: fire damage, the filler of Demonology in WoWSims
+struct searing_pain_t : public warlock_spell_t
+{
+  searing_pain_t( warlock_t* player, util::string_view options_str ) :
+    warlock_spell_t( "searing_pain", player, player->rank.searing_pain.find_rank()->spell() )
   {
     parse_options( options_str );
   }
@@ -220,6 +275,7 @@ struct death_coil_t : public warlock_spell_t
 };
 
 // Life Tap: converts health into mana. The amount is the rank's Dummy effect value, paid as health and gained as mana.
+// Improved Life Tap (18182) adds 10% of the mana gained per rank (its effect 1 reads 10 and 20 for ranks 1 and 2).
 struct life_tap_t : public warlock_spell_t
 {
   double amount = 0.0;
@@ -235,8 +291,9 @@ struct life_tap_t : public warlock_spell_t
   void execute() override
   {
     warlock_spell_t::execute();
+    const double mana_gain = amount * ( 1.0 + 0.10 * p()->talent.improved_life_tap.rank() );
     p()->resource_loss( RESOURCE_HEALTH, amount, nullptr, this );
-    p()->resource_gain( RESOURCE_MANA, amount, p()->gain_life_tap, this );
+    p()->resource_gain( RESOURCE_MANA, mana_gain, p()->gain_life_tap, this );
   }
 };
 
@@ -408,11 +465,22 @@ action_t* warlock_t::create_action( util::string_view name, util::string_view op
     return new death_coil_t( this, options_str );
   if ( name == "life_tap" )
     return new life_tap_t( this, options_str );
+  if ( name == "searing_pain" )
+    return new searing_pain_t( this, options_str );
+  if ( name == "amplify_curse" )
+    return new amplify_curse_t( this, options_str );
 
   if ( name == "summon_imp" )
     return new summon_imp_t( this, options_str );
 
   return player_t::create_action( name, options_str );
+}
+
+void warlock_t::create_buffs()
+{
+  player_t::create_buffs();
+
+  buff.amplify_curse = make_buff( this, "amplify_curse", find_spell( 18288 ) );
 }
 
 void warlock_t::create_pets()
@@ -528,6 +596,15 @@ void warlock_t::init_spells()
     spell_container_t().set_spell( 25307 ),
   };
 
+  rank.searing_pain = { this,
+    spell_container_t().set_spell(  5676 ),
+    spell_container_t().set_spell( 17919 ),
+    spell_container_t().set_spell( 17920 ),
+    spell_container_t().set_spell( 17921 ),
+    spell_container_t().set_spell( 17922 ),
+    spell_container_t().set_spell( 17923 ),
+  };
+
   rank.shadowburn = { this,
     spell_container_t().set_spell( 17877 ),
     spell_container_t().set_spell( 18867 ),
@@ -544,8 +621,10 @@ void warlock_t::init_spells()
     spell_container_t().set_spell( 18881 ),
   };
 
-  talent.conflagrate    = find_talent_spell( talent_tree::CLASS, "Conflagrate" );
-  talent.demonic_brand  = find_talent_spell( talent_tree::CLASS, "Demonic Brand" );
+  talent.amplify_curse      = find_talent_spell( talent_tree::CLASS, "Amplify Curse" );
+  talent.conflagrate        = find_talent_spell( talent_tree::CLASS, "Conflagrate" );
+  talent.demonic_brand      = find_talent_spell( talent_tree::CLASS, "Demonic Brand" );
+  talent.improved_life_tap  = find_talent_spell( talent_tree::CLASS, "Improved Life Tap" );
   talent.incinerate     = find_talent_spell( talent_tree::CLASS, "Incinerate" );
   talent.shadowburn     = find_talent_spell( talent_tree::CLASS, "Shadowburn" );
   talent.siphon_life    = find_talent_spell( talent_tree::CLASS, "Siphon Life" );
