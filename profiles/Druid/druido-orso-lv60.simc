@@ -3,3 +3,21 @@ level=60
 race=night_elf
 # Talenti dal preset WoWSims Bear ("050022-5023030212310112501-055", 51 punti)
 class_talents=129584:5/129587:2/129589:2/129598:5/129603:2/129600:3/129602:3/129608:2/129604:1/129606:2/129612:3/129609:1/129607:1/129615:1/129610:2/129613:5/129616:1/129618:5/129582:5
+
+# Equipaggiamento: ID dal item_data del repo (set Feralheart 226xxx, come nel preset WoWSims Bear).
+# Gemme/incantesimi (enchant) non inseriti. Slot senza ID nel repo: neck (Horn of Veho), hands (Slaghide del preset: ID 13258 usato).
+head=,id=226801
+shoulder=,id=226798
+back=,id=272415
+chest=,id=226804
+wrist=,id=226796
+hands=,id=13258
+waist=,id=287040
+legs=,id=226799
+feet=,id=226803
+finger1=,id=15855
+finger2=,id=260216
+trinket1=,id=10418
+trinket2=,id=14557
+main_hand=,id=18531
+ranged=,id=23198

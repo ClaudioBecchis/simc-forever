@@ -98,7 +98,13 @@ void feral_bear_list( player_t* p )
   default_->add_action( "bear_form" );
   default_->add_action( "faerie_fire,if=time<1" );
   default_->add_action( "enrage,if=rage<10" );
+  default_->add_action( "demoralizing_roar" );
   default_->add_action( "primal_bite,if=rage>=20" );
+  // WoWSims: Lacerate is the bleed builder; Swipe replaces it when the talent is not taken
+  if ( has_talent( p, "Lacerate" ) )
+    default_->add_action( "lacerate" );
+  else
+    default_->add_action( "swipe" );
   default_->add_action( "maul,if=rage>=15" );
 }
 }  // namespace

@@ -172,6 +172,9 @@ struct druid_t final : public parse_player_effects_t
     spell_ranks_t starfire;
     spell_ranks_t wrath;
     spell_ranks_t pounce;
+    spell_ranks_t lacerate;
+    spell_ranks_t swipe;
+    spell_ranks_t demoralizing_roar;
   } rank;
 
   struct background_actions_t
@@ -520,6 +523,30 @@ void druid_t::init_spells()
       spell_container_t().set_spell( 9005 ).set_debuff( 9007 ),
       spell_container_t().set_spell( 9823 ).set_debuff( 9824 ),
       spell_container_t().set_spell( 9827 ).set_debuff( 9826 ),
+  };
+  rank.lacerate = {
+      this,
+      spell_container_t().set_spell( 1328617 ),
+      spell_container_t().set_spell( 1328616 ),
+      spell_container_t().set_spell( 414644 ),
+      spell_container_t().set_spell( 1235826 ),
+      spell_container_t().set_spell( 1235827 ),
+  };
+  rank.swipe = {
+      this,
+      spell_container_t().set_spell( 779 ),
+      spell_container_t().set_spell( 780 ),
+      spell_container_t().set_spell( 769 ),
+      spell_container_t().set_spell( 9754 ),
+      spell_container_t().set_spell( 9908 ),
+  };
+  rank.demoralizing_roar = {
+      this,
+      spell_container_t().set_spell( 99 ),
+      spell_container_t().set_spell( 1735 ),
+      spell_container_t().set_spell( 9490 ),
+      spell_container_t().set_spell( 9747 ),
+      spell_container_t().set_spell( 9898 ),
   };
 }
 
@@ -1175,6 +1202,51 @@ struct maul_t : public druid_melee_attack_t
   }
 };
 
+// Lacerate: a bleed that stacks up to five. The hit adds 20% weapon damage per application it stacks to (the
+// rank's effect 2, counting the application this cast adds). The bleed ticks scale with the stacks through the dot.
+struct lacerate_t : public druid_melee_attack_t
+{
+  lacerate_t( druid_t* player, std::string_view options_str )
+    : druid_melee_attack_t( "lacerate", player, player->rank.lacerate.find_rank()->spell() )
+  {
+    parse_options( options_str );
+
+    weapon_multiplier = 0.20;
+  }
+
+  double composite_da_multiplier( const action_state_t* s ) const override
+  {
+    auto m = druid_melee_attack_t::composite_da_multiplier( s );
+    // get_dot() is not const in the engine; it only looks up the target's dot
+    auto d = const_cast<lacerate_t*>( this )->get_dot( s->target );
+    int stacks = std::min( ( d ? d->current_stack() : 0 ) + 1, dot_max_stack );
+    return m * stacks;
+  }
+};
+
+// Swipe: physical hit on nearby enemies. Single target here, so only the first hit lands.
+struct swipe_t : public druid_melee_attack_t
+{
+  swipe_t( druid_t* player, std::string_view options_str )
+    : druid_melee_attack_t( "swipe", player, player->rank.swipe.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+};
+
+// Demoralizing Roar lowers the enemies' attack power, which does not change the damage this sim deals. Its target
+// debuff is not tracked: it is modeled as a 30 s cooldown on the rage cost (TODO: track the debuff if an enemy
+// attacks in the sim).
+struct demoralizing_roar_t : public druid_spell_t
+{
+  demoralizing_roar_t( druid_t* player, std::string_view options_str )
+    : druid_spell_t( "demoralizing_roar", player, player->rank.demoralizing_roar.find_rank()->spell() )
+  {
+    parse_options( options_str );
+    cooldown->duration = timespan_t::from_seconds( 30 );
+  }
+};
+
 struct primal_bite_t : public druid_melee_attack_t
 {
   primal_bite_t( druid_t* player, std::string_view options_str )
@@ -1551,6 +1623,12 @@ action_t* druid_t::create_action( std::string_view name, std::string_view option
     return new primal_bite_t( this, options_str );
   if ( name == "enrage" )
     return new enrage_t( this, options_str );
+  if ( name == "lacerate" )
+    return new lacerate_t( this, options_str );
+  if ( name == "swipe" )
+    return new swipe_t( this, options_str );
+  if ( name == "demoralizing_roar" )
+    return new demoralizing_roar_t( this, options_str );
 
   return parse_player_effects_t::create_action( name, options_str );
 }
