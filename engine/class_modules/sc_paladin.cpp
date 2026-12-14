@@ -156,6 +156,7 @@ public:
     buff_t* redoubt;
     buff_t* shieldsworn;
     buff_t* reckoning;
+    buff_t* righteous_fury;
 
     std::array<std::vector<buff_t*>, SEAL_MAX> seal_buffs;
     std::array<buff_t*, SEAL_MAX> seal_expression_buffs;
@@ -489,6 +490,46 @@ struct holy_wrath_t : public paladin_spell_t
   }
 };
 
+struct hammer_of_wrath_t : public paladin_spell_t
+{
+  hammer_of_wrath_t( paladin_t* player, util::string_view options_str )
+    : paladin_spell_t( "hammer_of_wrath", player, player->rank.hammer_of_wrath.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  // Only usable on enemies at 20% or less health (the execute phase, as in the game files).
+  bool target_ready( player_t* t ) override
+  {
+    if ( t->health_percentage() > 20 )
+      return false;
+
+    return paladin_spell_t::target_ready( t );
+  }
+};
+
+// Holy Shock (talent): the cast spell is a dummy that names its damage spell, so the damage
+// coefficient and the base range are read off the damage rank.
+struct holy_shock_t : public paladin_spell_t
+{
+  holy_shock_t( paladin_t* player, util::string_view options_str )
+    : paladin_spell_t( "holy_shock", player, player->rank.holy_shock_cast.find_rank()->spell() )
+  {
+    parse_options( options_str );
+
+    const spell_data_t* damage = player->rank.holy_shock_damage.find_rank()->spell();
+    base_dd_min                = damage->effectN( 1 ).min( player, player->level() );
+    base_dd_max                = damage->effectN( 1 ).max( player, player->level() );
+    spell_power_mod.direct     = damage->effectN( 1 ).sp_coeff();
+    amount_delta               = damage->effectN( 1 ).m_delta();
+  }
+
+  bool ready() override
+  {
+    return p()->talent.holy_shock->ok() && paladin_spell_t::ready();
+  }
+};
+
 struct hammer_of_justice_t : public paladin_spell_t
 {
   hammer_of_justice_t( paladin_t* player, util::string_view options_str )
@@ -769,6 +810,122 @@ struct seal_of_fury_t : public paladin_seal_t
     paladin_seal_t::execute();
 
     p()->current_seal_judgement = judgement_action;
+  }
+};
+
+// Seal of Command (talent): white melee hits proc 20424 (Holy, 70% weapon damage); Judgement deals 20966.
+struct seal_of_command_t : public paladin_seal_t
+{
+  struct judgement_of_command_t : public paladin_spell_t
+  {
+    judgement_of_command_t( paladin_t* player ) : paladin_spell_t( "judgement_of_command", player, player->find_spell( 20966 ) )
+    {
+      background = true;
+    }
+  };
+
+  struct seal_of_command_damage_t : public paladin_spell_t
+  {
+    seal_of_command_damage_t( paladin_t* player ) : paladin_spell_t( "seal_of_command_damage", player, player->find_spell( 20424 ) )
+    {
+      background = true;
+      weapon     = &( player->equipped_weapons[ SLOT_MAIN_HAND ] );
+    }
+  };
+
+  action_t* damage_action;
+  seal_of_command_t( paladin_t* player, util::string_view options_str )
+    : paladin_seal_t( player, "seal_of_command", player->rank.seal_of_command, SEAL_OF_COMMAND )
+  {
+    parse_options( options_str );
+
+    damage_action = new seal_of_command_damage_t( player );
+    add_child( damage_action );
+
+    judgement_action = new judgement_of_command_t( player );
+    add_child( judgement_action );
+  }
+
+  bool ready() override
+  {
+    return p()->talent.seal_of_command->ok() && paladin_seal_t::ready();
+  }
+
+  void initialize_procs() override
+  {
+    const auto driver    = new special_effect_t( p() );
+    driver->name_str     = data().name_cstr();
+    driver->spell_id     = data().id();
+    driver->proc_chance_ = 1.0;
+
+    p()->special_effects.push_back( driver );
+
+    auto cb = new dbc_proc_callback_t( p(), *driver );
+    cb->activate_with_buff( seal_buff, true );
+    cb->proc_action = damage_action;
+  }
+
+  void execute() override
+  {
+    paladin_seal_t::execute();
+
+    p()->current_seal_judgement = judgement_action;
+  }
+};
+
+// Seal of the Crusader: seal, Judgement of the Crusader (spell id from the seal's effect 3) and the seal buff are
+// read from the data. NOT modelled yet, so this seal is not in the default rotation:
+// TODO: Ingame test needed -- the per-hit damage loss of this seal is not in the game files (WoWSims takes it from EV-0062).
+// TODO: Ingame test needed -- Judgement of the Crusader is a Holy damage taken debuff (up to 161 per hit); not applied here.
+struct seal_of_the_crusader_t : public paladin_seal_t
+{
+  struct judgement_of_the_crusader_t : public paladin_spell_t
+  {
+    judgement_of_the_crusader_t( paladin_t* player )
+      : paladin_spell_t( "judgement_of_the_crusader", player,
+                         player->find_spell( as<int>( player->rank.seal_of_the_crusader.find_rank()->spell()->effectN( 3 ).base_value() ) ) )
+    {
+      background = true;
+    }
+  };
+
+  seal_of_the_crusader_t( paladin_t* player, util::string_view options_str )
+    : paladin_seal_t( player, "seal_of_the_crusader", player->rank.seal_of_the_crusader, SEAL_OF_THE_CRUSADER )
+  {
+    parse_options( options_str );
+
+    judgement_action = new judgement_of_the_crusader_t( player );
+    add_child( judgement_action );
+  }
+
+  void initialize_procs() override
+  {
+    // Reads the seal buff's effects (attack power, attack speed). Not checked against a log yet:
+    // TODO: Ingame test needed -- confirm the attack power and attack speed of the seal buff are applied.
+    p()->parse_effects( seal_buff );
+  }
+};
+
+// Righteous Fury (25780): self buff. Its effects are threat only, which a damage simulation does not use.
+struct righteous_fury_t : public paladin_spell_t
+{
+  righteous_fury_t( paladin_t* player, util::string_view options_str )
+    : paladin_spell_t( "righteous_fury", player, player->find_spell( 25780 ) )
+  {
+    parse_options( options_str );
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    paladin_spell_t::execute();
+
+    p()->buff.righteous_fury->trigger();
+  }
+
+  bool ready() override
+  {
+    return !p()->buff.righteous_fury->check() && paladin_spell_t::ready();
   }
 };
 
@@ -1202,11 +1359,21 @@ action_t* paladin_t::create_action( util::string_view name, util::string_view op
     return new exorcism_t( this, options_str );
   if ( name == "holy_wrath" )
     return new holy_wrath_t( this, options_str );
+  if ( name == "hammer_of_wrath" )
+    return new hammer_of_wrath_t( this, options_str );
+  if ( name == "holy_shock" )
+    return new holy_shock_t( this, options_str );
 
   if ( name == "seal_of_righteousness" )
     return new seal_of_righteousness_t( this, options_str );
   if ( name == "seal_of_fury" )
     return new seal_of_fury_t( this, options_str );
+  if ( name == "seal_of_command" && talent.seal_of_command->ok() )
+    return new seal_of_command_t( this, options_str );
+  if ( name == "seal_of_the_crusader" )
+    return new seal_of_the_crusader_t( this, options_str );
+  if ( name == "righteous_fury" )
+    return new righteous_fury_t( this, options_str );
 
   // auras
   if ( name == "devotion_aura" )
@@ -1235,6 +1402,7 @@ void paladin_t::create_buffs()
       make_buff( this, "seal_of_light", rank.seal_of_light.find_rank()->spell() );
   buff.seal_expression_buffs[ SEAL_OF_FURY ] =
       make_buff( this, "seal_of_fury", rank.seal_of_fury.find_rank()->spell() );
+  buff.seal_expression_buffs[ SEAL_OF_COMMAND ] = make_buff( this, "seal_of_command", find_spell( 20920 ) );
   buff.seal_expression_buffs[ SEAL_OF_RIGHTEOUSNESS ] =
       make_buff( this, "seal_of_righteousness", rank.seal_of_righteousness.find_rank()->spell() );
   buff.seal_expression_buffs[ SEAL_OF_JUSTICE ] =
@@ -1262,6 +1430,8 @@ void paladin_t::create_buffs()
   buff.shieldsworn = make_buff( this, "shieldsworn", spell.shieldsworn_buff );
 
   buff.reckoning = make_buff( this, "reckoning", spell.reckoning_buff );
+
+  buff.righteous_fury = make_buff( this, "righteous_fury", find_spell( 25780 ) );
 
   parse_effects( buff.devotion_aura );
   parse_effects( buff.holy_shield, IGNORE_STACKS );
