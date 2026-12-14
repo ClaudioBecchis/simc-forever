@@ -1,7 +1,25 @@
-# Sciamano Potenziamento lv60 — rotazione WoWSims enhancement default build (Stormstrike, Flame Shock, Earth Shock, Maelstrom Weapon)
-# Talenti: Maelstrom Weapon 5/5 (s408498, riga 6 classe) — il resto del preset WoWSims non e' convertito (vedi ANALISI_sciamano.md)
+# Sciamano Potenziamento lv60 — preset WoWSims enhancement default build (talentsString "053303102-053030310051012251-02")
+# Talenti convertiti: ogni punto della stringa WoWSims -> sID:rank (Elementale 9, Potenziamento 18, Ristorazione 2)
+# Gear: set WoWSims default build (ID oggetto, senza enchant; off-hand vuota come nel build)
 shaman="SciEnh"
 level=60
 race=skyborne_horde
 spec=enhancement
-class_talents=s408498:5
+class_talents=129432:5/129429:3/129427:3/129430:3/129428:1/129424:2/129413:5/129416:3/129415:3/129410:3/129409:1/129407:5/129403:1/129405:1/129404:2/129402:2/129401:5/129400:1/129389:2
+
+head=,id=227021
+neck=,id=15411
+shoulder=,id=227003
+back=,id=272411
+chest=,id=227024
+wrist=,id=227017
+hands=,id=227022
+waist=,id=227018
+legs=,id=252606
+feet=,id=273336
+finger1=,id=19325
+finger2=,id=272406
+trinket1=,id=22321
+trinket2=,id=13965
+main_hand=,id=13285
+ranged=,id=22395
