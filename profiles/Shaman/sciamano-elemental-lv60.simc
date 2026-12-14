@@ -1,7 +1,25 @@
-# Sciamano Elementale lv60 — rotazione WoWSims elemental/defaults.siml (Chain Lightning, Lightning Bolt, Flame Shock)
-# Talenti: il preset WoWSims (5500331023001351-05500001-053) usa un formato che simc non legge: i talenti
-# non sono convertiti (vedi _istruzioni/ANALISI_sciamano.md). Nessun talento di Potenziamento.
+# Sciamano Elementale lv60 — preset WoWSims Standard (elemental/defaults.siml, talenti "5500331023001351-05500001-053")
+# Talenti convertiti: ogni punto della stringa WoWSims (16 Elementale, 18 Potenziamento, 16 Ristorazione) -> sID:rank
+# Gear: set WoWSims defaults.siml (ID oggetto, senza enchant)
 shaman="SciElem"
 level=60
 race=skyborne_horde
 spec=elemental
+class_talents=129433:5/129432:5/129431:3/129430:3/129428:1/129424:2/129423:3/129420:1/129419:3/129426:5/129418:1/129413:5/129416:5/129409:1/129389:5/129394:3
+
+head=,id=227002
+neck=,id=22403
+shoulder=,id=227003
+back=,id=272411
+chest=,id=280057
+wrist=,id=227001
+hands=,id=227006
+waist=,id=227008
+legs=,id=252486
+feet=,id=227007
+finger1=,id=272406
+finger2=,id=22339
+trinket1=,id=272438
+trinket2=,id=18471
+main_hand=,id=13937
+ranged=,id=23199
