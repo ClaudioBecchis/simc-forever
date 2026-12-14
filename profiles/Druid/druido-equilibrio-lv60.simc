@@ -3,3 +3,22 @@ level=60
 race=night_elf
 # Talenti dal preset WoWSims Balance (ui/specs/druid/balance/defaults.siml: "5532220115001321--5553", 51 punti)
 class_talents=129583:5/129584:5/129585:3/129591:2/129587:2/129589:2/129588:1/129590:1/129592:5/129594:1/129595:3/129596:2/129597:1/129617:5/129618:5/129582:5/129580:3
+
+# Equipaggiamento: ID dal item_data del repo (set Feralheart 226xxx, come nel defaults WoWSims Balance).
+# Enchant non inseriti. Slot non trovati nel repo: back cloak_subtlety, legs ironfeather (252486 usato), neck necklace_spell_power.
+head=,id=226773
+neck=,id=19426
+shoulder=,id=226778
+back=,id=272411
+chest=,id=226776
+wrist=,id=10256
+hands=,id=226777
+waist=,id=226772
+legs=,id=252486
+feet=,id=226774
+finger1=,id=272406
+finger2=,id=22339
+trinket1=,id=272438
+trinket2=,id=13968
+main_hand=,id=13937
+ranged=,id=272430

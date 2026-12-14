@@ -3,3 +3,22 @@ level=60
 race=night_elf
 # Talenti dal preset WoWSims Cat ("050021-53200032123012125001-055", 51 punti)
 class_talents=129584:5/129587:2/129589:1/129598:5/129599:3/129603:2/129605:3/129608:2/129604:1/129606:2/129612:3/129611:1/129607:2/129615:1/129610:2/129613:5/141188:1/129618:5/129582:5
+
+# Equipaggiamento: ID dal item_data del repo (set Feralheart 226xxx, come nel preset WoWSims Cat).
+# Enchant non inseriti. Hands del preset (Timbermaw Brawlers) non usato: ID 19049 da item_data, vedi sotto.
+head=,id=226792
+neck=,id=19491
+shoulder=,id=226790
+back=,id=13340
+chest=,id=252484
+wrist=,id=226788
+hands=,id=19049
+waist=,id=272396
+legs=,id=15065
+feet=,id=226794
+finger1=,id=19325
+finger2=,id=272408
+trinket1=,id=13965
+trinket2=,id=280065
+main_hand=,id=19323
+ranged=,id=220606
