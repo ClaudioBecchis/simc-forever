@@ -3,6 +3,7 @@
 #include "player/action_priority_list.hpp"
 #include "player/player.hpp"
 
+#include "item/item.hpp"
 #include "sim/sim.hpp"
 
 namespace mage_apl
@@ -179,6 +180,11 @@ void mage( player_t* p )
 
   // Mana gems (Ruby > Citrine > Jade > Agate): usate quando il mana ci sta (mana + ripristino <= max)
   default_->add_action( "mana_gem" );
+
+  // Robe of the Archmage (14152): on-use 18385 Replenish Mana, 500 mana +-50% (max 750), cooldown 5 min.
+  // Usata quando il mana mancante e' almeno il massimo ripristino, cosi' non se ne spreca.
+  if ( p->items[ SLOT_CHEST ].parsed.data.id == 14152 && p->items[ SLOT_CHEST ].has_use_special_effect() )
+    default_->add_action( "use_item,slot=chest,if=mana.deficit>=750" );
 
   // Routing: determina la rotazione in base allo spec attivo.
   //
