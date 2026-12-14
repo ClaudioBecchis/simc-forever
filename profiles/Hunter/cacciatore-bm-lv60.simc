@@ -3,3 +3,21 @@ level=60
 race=human
 spec=beast_mastery
 class_talents=129621:5/129637:3/129636:2/129631:1/129630:5/129628:5/129627:1/129625:1/129624:2/129623:5/129622:1/129675:5/137868:3/129672:5/129670:2/129668:1/129666:4
+
+# Pre-BiS turret (WoWSims gear_sets/prebis_turret), ids da engine/dbc/generated/item_data.inc
+head=,id=252605
+neck=,id=22340
+shoulders=,id=18686
+back=,id=13340
+chest=,id=252483
+wrists=,id=226885
+hands=,id=15063
+waist=,id=272397
+legs=,id=15062
+feet=,id=13967
+finger1=,id=272408
+finger2=,id=19325
+trinket1=,id=13965
+# trinket2 (Heart of Wyrmthalak, 22321) lasciato vuoto: nel sim (27656) procca ~ogni colpo, WoWSims 1.95 ppm: osservato, da verificare
+main_hand=,id=250619
+ranged=,id=19107

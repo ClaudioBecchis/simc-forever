@@ -1,5 +1,24 @@
 hunter="Cacciatore SV"
+hunter_style=weave
 level=60
 race=human
 spec=survival
-class_talents=129621:3/129675:5/137868:1/129672:5/129670:3/129671:1/129668:1/129666:3/129660:5/129659:2/129658:2/129657:2/129656:5/129654:3/129651:3/129647:2/129649:1/137851:4
+class_talents=129675:5/137868:3/129672:5/129670:1/129671:1/129668:1/129666:4/129660:5/129657:2/129656:3/129655:2/129651:3/137853:5/129647:2/129649:2/129645:1/137851:5/129648:1
+
+# Pre-BiS weave (WoWSims gear_sets/prebis_weave), ids da engine/dbc/generated/item_data.inc
+head=,id=252605
+neck=,id=15411
+shoulders=,id=272640
+back=,id=13340
+chest=,id=252483
+wrists=,id=18375
+hands=,id=15063
+waist=,id=272397
+legs=,id=15062
+feet=,id=272496
+finger1=,id=272408
+finger2=,id=19325
+# trinket1 (Heart of Wyrmthalak, 22321) lasciato vuoto: nel sim (27656) procca ~ogni colpo, WoWSims 1.95 ppm: osservato, da verificare
+trinket2=,id=13965
+main_hand=,id=12784
+ranged=,id=280020
