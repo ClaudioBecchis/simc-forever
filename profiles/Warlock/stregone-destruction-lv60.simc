@@ -1,0 +1,7 @@
+# Distruzione: build WoWSims Destro, talentsString 2550002013--0050355103101351
+# Profilo lv60 per il modulo Stregone (sc_warlock.cpp). Nessun equipaggiamento: confronto relativo tra specializzazioni.
+warlock="Stregone_Destruction"
+level=60
+race=undead
+spec=destruction
+class_talents=130604:1/130605:5/130606:1/130607:3/130609:3/130610:1/130613:5/130614:1/130616:5/130617:3/130618:5/130646:1/130647:3/130649:2/130651:2/130654:5/130655:5
