@@ -27,6 +27,7 @@ struct mage_t final : public player_t
 
   action_t* create_action( util::string_view name, util::string_view options_str ) override;
   void init_action_list() override;
+  void init_items() override;
   void init_base_stats() override;
   void init_spells() override;
   void create_buffs() override;
@@ -136,6 +137,11 @@ struct mage_t final : public player_t
   // Spec from profile "spec=" option (frost/fire/arcane).
   // Used to determine rotation when class_talents=all loads all traits.
   std::string spec = "";
+
+  // Sorcerer's Regalia (set 1671, riedizione del Dungeon Set 2): pezzi indossati, contati in init_items().
+  // I bonus non hanno righe in item_set_bonus di SimC: si applicano qui come in WoWSims (items_sets.go).
+  int sorcerers_regalia_pieces = 0;
+  void proc_sudden_insight();
 
   void proc_clearcasting();
   void proc_heating_up( const action_state_t* s );

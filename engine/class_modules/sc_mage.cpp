@@ -118,6 +118,15 @@ public:
     return m;
   }
 
+  // Sorcerer's Regalia 4 pezzi (Sudden Insight): ogni lancio di un incantesimo dannoso puo' rendere mana.
+  // consume_resource() e' chiamato una volta per lancio (non per i tick in background).
+  void consume_resource() override
+  {
+    ab::consume_resource();
+    if ( this->harmful && !this->background )
+      p()->proc_sudden_insight();
+  }
+
   mage_t* p()
   { return debug_cast<mage_t*>( this->player ); }
 
@@ -1071,9 +1080,30 @@ struct ice_barrier_t : public mage_spell_t
 // mage_t methods — must be outside the unnamed namespace
 // ==========================================================================
 
+// Sorcerer's Regalia (set 1671): i 6 pezzi del profilo (226929/30/31/33/35/36) hanno id_set 1671 in item_data.
+void mage_t::init_items()
+{
+  player_t::init_items();
+
+  sorcerers_regalia_pieces = 0;
+  for ( const auto& item : items )
+    if ( item.parsed.data.id_set == 1671 )
+      sorcerers_regalia_pieces++;
+}
+
 void mage_t::init_base_stats()
 {
   player_t::init_base_stats();
+
+  // Sorcerer's Regalia, come WoWSims (common/forever/items_sets.go, ItemSetSorcerersRegaliaReissue):
+  //  (2) resistenze: nessun effetto sul danno.
+  //  (3) 18378 "Increased Mana Regen": 8 mana ogni 5 s (spell_query: Restore Power, base 8).
+  //  (6) 14047 "Increase Spell Dam 23": +23 danno e cure da incantesimi (non in sc_spell_data;
+  //      valore da WoWSims spells_auto_gen.go, A_MOD_DAMAGE_DONE 23, misc 126 = tutte le scuole magiche).
+  if ( sorcerers_regalia_pieces >= 3 )
+    resources.base_regen_per_second[ RESOURCE_MANA ] += find_spell( 18378 )->effectN( 1 ).base_value() / 5.0;
+  if ( sorcerers_regalia_pieces >= 6 )
+    base.stats.spell_power += 23;
 
   // TODO: verify base spell crit with spell_query for mage class passive
   // Default to warlock value until confirmed
@@ -1569,6 +1599,17 @@ void mage_t::reset()
   player_t::reset();
   for ( auto& charges : mana_gem_charges )
     charges = 1;
+}
+
+// Sorcerer's Regalia 4 pezzi, come WoWSims (suddenInsightMana): 450527 "Mana Proc on Cast" ha ProcChance 5
+// e fa scattare 450554 "Sudden Insight", Energize 200 mana. Nessuno dei due e' in sc_spell_data: valori da
+// WoWSims spells_auto_gen.go.
+void mage_t::proc_sudden_insight()
+{
+  if ( sorcerers_regalia_pieces < 4 )
+    return;
+  if ( rng().roll( 0.05 ) )
+    resource_gain( RESOURCE_MANA, 200.0, get_gain( "sudden_insight" ) );
 }
 
 /*
