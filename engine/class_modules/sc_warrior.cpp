@@ -1164,7 +1164,9 @@ struct demoralizing_shout_t : public warrior_spell_t
   {
     parse_options( options_str );
 
-    aoe = -1;
+    aoe      = -1;
+    harmful  = false;
+    may_miss = false;
   }
 
   bool ready() override
