@@ -489,6 +489,46 @@ struct holy_wrath_t : public paladin_spell_t
   }
 };
 
+struct hammer_of_wrath_t : public paladin_spell_t
+{
+  hammer_of_wrath_t( paladin_t* player, util::string_view options_str )
+    : paladin_spell_t( "hammer_of_wrath", player, player->rank.hammer_of_wrath.find_rank()->spell() )
+  {
+    parse_options( options_str );
+  }
+
+  // Only usable on enemies at 20% or less health (the execute phase, as in the game files).
+  bool target_ready( player_t* t ) override
+  {
+    if ( t->health_percentage() > 20 )
+      return false;
+
+    return paladin_spell_t::target_ready( t );
+  }
+};
+
+// Holy Shock (talent): the cast spell is a dummy that names its damage spell, so the damage
+// coefficient and the base range are read off the damage rank.
+struct holy_shock_t : public paladin_spell_t
+{
+  holy_shock_t( paladin_t* player, util::string_view options_str )
+    : paladin_spell_t( "holy_shock", player, player->rank.holy_shock_cast.find_rank()->spell() )
+  {
+    parse_options( options_str );
+
+    const spell_data_t* damage = player->rank.holy_shock_damage.find_rank()->spell();
+    base_dd_min                = damage->effectN( 1 ).min( player, player->level() );
+    base_dd_max                = damage->effectN( 1 ).max( player, player->level() );
+    spell_power_mod.direct     = damage->effectN( 1 ).sp_coeff();
+    amount_delta               = damage->effectN( 1 ).m_delta();
+  }
+
+  bool ready() override
+  {
+    return p()->talent.holy_shock->ok() && paladin_spell_t::ready();
+  }
+};
+
 struct hammer_of_justice_t : public paladin_spell_t
 {
   hammer_of_justice_t( paladin_t* player, util::string_view options_str )
@@ -1262,6 +1302,10 @@ action_t* paladin_t::create_action( util::string_view name, util::string_view op
     return new exorcism_t( this, options_str );
   if ( name == "holy_wrath" )
     return new holy_wrath_t( this, options_str );
+  if ( name == "hammer_of_wrath" )
+    return new hammer_of_wrath_t( this, options_str );
+  if ( name == "holy_shock" )
+    return new holy_shock_t( this, options_str );
 
   if ( name == "seal_of_righteousness" )
     return new seal_of_righteousness_t( this, options_str );

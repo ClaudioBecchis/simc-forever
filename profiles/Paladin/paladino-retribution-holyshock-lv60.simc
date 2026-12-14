@@ -1,0 +1,46 @@
+# Paladino Retribution lv60 - Holy Shock (build WoWSims holy_shock, senza MCP)
+# Fonte: WoWSims ui/specs/paladin/retribution/builds/holy_shock.siml + gear_sets/holy_shock.gear.siml
+# Talenti decodificati dalla stringa WoWSims (un digit per talento, ordine dei campi in proto/paladin.proto).
+# Equipaggiamento: solo gli item che SimC conosce (id da names.json di WoWSims, verificati in dbc item_data).
+# Gli enchant WoWSims non sono inclusi (mancano gli ID SimC). Niente Manual Crowd Pummeler (swap set).
+
+paladin="Topple Thedin"
+level=60
+spec=retribution
+race=human
+region=us
+
+class_talents=s20262:5/s1310899:2/s20224:5/s429144:2/s20216:1/s1237268:2/s1310904:2/s426065:1/s1311606:1/s20101:5/s25956:2/s20117:3/s1311074:3/s9452:3/s20375:1/s26022:1/s1311087:1/s20111:3/s20049:3/s1311084:5
+
+# stalwart_helm
+head=,id=250599
+# nacreous_shell_necklace
+neck=,id=22403
+# soulforge_spaulders_ilvl65
+shoulder=,id=226969
+# arcanoweave_cloak
+back=,id=272411
+# soulforge_breastplate_ilvl60
+chest=,id=226973
+# soulforge_bracers_ilvl65
+wrist=,id=226970
+# soulforge_gauntlets_ilvl55
+hands=,id=226975
+# soulforge_belt_ilvl65
+waist=,id=226971
+# pristine_scorpid_leggings
+legs=,id=252606
+# soulforge_warboots
+feet=,id=226974
+# channelers_ring
+finger1=,id=272406
+# don_julios_band
+finger2=,id=19325
+# smolderwebs_eye
+trinket1=,id=13213
+# heart_of_wyrmthalak
+trinket2=,id=22321
+# destiny
+main_hand=,id=647
+# libram_of_fervor
+ranged=,id=23203
