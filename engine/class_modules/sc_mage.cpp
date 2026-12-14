@@ -48,15 +48,74 @@ public:
   {
     ab::impact( s );
     p()->fire_damage_impact( this, s );
+
+    // Presence of Mind: consumato dal prossimo incantesimo con tempo di lancio < 10s (non canalizzato).
+    if ( !this->channeled && this->base_execute_time > 0_ms && this->base_execute_time < 10_s &&
+         p()->buff.presence_of_mind && p()->buff.presence_of_mind->up() )
+      p()->buff.presence_of_mind->expire();
   }
 
   // Combustion: +10% fire crit chance per stack while the buff is active.
+  // Shatter: +crit (17/33/50%, talento 11170) contro bersagli Frozen (FoF attivo).
   double composite_crit_chance() const override
   {
     double c = ab::composite_crit_chance();
     if ( dbc::is_school( this->get_school(), SCHOOL_FIRE ) )
       c += p()->combustion_crit_bonus();
+    if ( p()->buff.talent_shatter.ok() && p()->is_frozen() )
+      c += p()->shatter_crit_value();
     return c;
+  }
+
+  // Arcane Charges (400573): +12% dell'Intelletto come danno da incantesimi per stack, su tutti gli incantesimi.
+  double composite_total_spell_power() const override
+  {
+    double sp = ab::composite_total_spell_power();
+    auto ac   = p()->buff.arcane_blast_stacks;
+    if ( ac && ac->check() )
+      sp += 0.12 * p()->intellect() * ac->check();
+    return sp;
+  }
+
+  // Arcane Power (12042, effect 1): +30% danno per la durata del buff.
+  double composite_da_multiplier( const action_state_t* s ) const override
+  {
+    double m = ab::composite_da_multiplier( s );
+    if ( p()->buff.arcane_power && p()->buff.arcane_power->up() )
+      m *= 1.0 + p()->buff.arcane_power->data().effectN( 1 ).percent();
+    return m;
+  }
+
+  // Arcane Power (12042, effect 2): +30% costo mana.
+  double cost_pct_multiplier() const override
+  {
+    double m = ab::cost_pct_multiplier();
+    if ( p()->buff.arcane_power && p()->buff.arcane_power->up() )
+      m *= 1.0 + p()->buff.arcane_power->data().effectN( 2 ).percent();
+    return m;
+  }
+
+  // Presence of Mind: il prossimo incantesimo con tempo di lancio < 10s diventa istantaneo.
+  timespan_t execute_time() const override
+  {
+    timespan_t t = ab::execute_time();
+    if ( !this->channeled && t > 0_ms && t < 10_s && p()->buff.presence_of_mind && p()->buff.presence_of_mind->up() )
+      return 0_ms;
+    return t;
+  }
+
+  // Fire Vulnerability (fuoco, per stack) e Winter's Chill (solo Cono del Gelo, +20%) sul bersaglio.
+  double composite_target_multiplier( player_t* t ) const override
+  {
+    double m = ab::composite_target_multiplier( t );
+    if ( !t )
+      return m;
+    auto td = p()->get_target_data( t );
+    if ( dbc::is_school( this->get_school(), SCHOOL_FIRE ) && td->debuff.fire_vulnerability && td->debuff.fire_vulnerability->check() )
+      m *= 1.0 + td->debuff.fire_vulnerability->check() * td->debuff.fire_vulnerability->data().effectN( 1 ).percent();
+    if ( this->name_str == "cone_of_cold" && td->debuff.winters_chill && td->debuff.winters_chill->check() )
+      m *= 1.0 + td->debuff.winters_chill->data().effectN( 1 ).percent();
+    return m;
   }
 
   mage_t* p()
@@ -102,6 +161,10 @@ struct fireball_t : public mage_spell_t
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
 
+    // Missile Barrage: meta' della chance di Arcane Blast
+    if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
+      p->proc_missile_barrage( false );
+
     p->proc_clearcasting();
   }
 };
@@ -126,8 +189,13 @@ struct frostbolt_t : public mage_spell_t
     // Master of Elements: refund mana on frost crit
     p->proc_master_of_elements( this->last_resource_cost );
 
-    // Winter's Chill: apply debuff on hit (DBC callback handles this)
-    // Shatter (+crit vs Frozen) non modellato: il vecchio codice accumulava crit a ogni cast.
+    // Winter's Chill (11180): chance 20%/rank di stack sul bersaglio colpito (max 5, usati dal Cono del Gelo)
+    if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
+      p->proc_winters_chill( this->target );
+
+    // Missile Barrage: 20%/40% per rank (Frostbolt = meta' di Arcane Blast)
+    if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
+      p->proc_missile_barrage( false );
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
     p->trigger_fingers_of_frost();
@@ -147,11 +215,34 @@ struct scorch_t : public mage_spell_t
     parse_options( options_str );
   }
 
+  // WoWSims (fire APL): Scorch si rilancia per mantenere Fire Vulnerability a 5 stack
+  // (o quando la durata residua scende sotto 5s).
+  bool ready() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    if ( p->buff.talent_improved_scorch.ok() && this->target )
+    {
+      auto& fv = p->get_target_data( this->target )->debuff.fire_vulnerability;
+      if ( fv && fv->check() >= fv->max_stack() && fv->remains() > 5_s )
+        return false;
+    }
+    return mage_spell_t::ready();
+  }
+
   void execute() override
   {
     auto p = static_cast<mage_t*>( this->player );
 
     spell_t::execute();
+
+    // Improved Scorch (11095): chance di Fire Vulnerability per rank 33/67/100% (valori DBC).
+    if ( p->buff.talent_improved_scorch.ok() && this->execute_state->result != RESULT_MISS )
+    {
+      static constexpr double improved_scorch_chance[] = { 0.33, 0.67, 1.00 };
+      auto rank_idx = std::min<size_t>( p->buff.talent_improved_scorch.rank(), 3 ) - 1;
+      if ( sim->rng().roll( improved_scorch_chance[ rank_idx ] ) )
+        p->get_target_data( this->target )->debuff.fire_vulnerability->trigger();
+    }
 
     // Hot Streak / Heating Up: crit counters
     p->proc_heating_up( this->execute_state );
@@ -215,17 +306,40 @@ struct cone_of_cold_t : public mage_spell_t
     aoe = 5;  // cone-like radius
   }
 
+  // WoWSims (frost APL): Cono del Gelo solo quando Winter's Chill e' a 5 stack sul bersaglio.
+  bool ready() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    if ( p->buff.talent_winters_chill.ok() && this->target )
+    {
+      auto& wc = p->get_target_data( this->target )->debuff.winters_chill;
+      if ( !wc || wc->check() < wc->max_stack() )
+        return false;
+    }
+    return mage_spell_t::ready();
+  }
+
   void execute() override
   {
     auto p = static_cast<mage_t*>( this->player );
 
+    // Winter's Chill (12579, effect 2): +7% spell damage per stack come coefficiente, poi consumato.
+    auto td = p->get_target_data( this->target );
+    int32_t wc_stacks = td->debuff.winters_chill ? td->debuff.winters_chill->check() : 0;
+    double save_coeff = this->spell_power_mod.direct;
+    if ( wc_stacks > 0 )
+      this->spell_power_mod.direct += wc_stacks * td->debuff.winters_chill->data().effectN( 2 ).percent();
+
     spell_t::execute();
+
+    this->spell_power_mod.direct = save_coeff;
+    if ( td->debuff.winters_chill )
+      td->debuff.winters_chill->expire();
 
     // Master of Elements: refund mana on frost crit
     p->proc_master_of_elements( this->last_resource_cost );
 
-    // Winter's Chill: apply debuff on hit (DBC callback handles this)
-    // Shatter non modellato (vedi frostbolt_t).
+    // Shatter: bonus crit contro bersagli Frozen in mage_action_t::composite_crit_chance().
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
     p->trigger_fingers_of_frost();
@@ -327,8 +441,7 @@ struct blizzard_t : public mage_spell_t
     // Master of Elements: refund mana on frost crit
     p->proc_master_of_elements( this->last_resource_cost );
 
-    // Winter's Chill: apply debuff on hit (DBC callback handles this)
-    // Shatter non modellato (vedi frostbolt_t).
+    // Shatter: bonus crit contro bersagli Frozen in mage_action_t::composite_crit_chance().
 
     // Fingers of Frost: on frost hit, apply buff with 2 charges
     p->trigger_fingers_of_frost();
@@ -357,6 +470,36 @@ struct arcane_missiles_t : public mage_spell_t
     parse_options( options_str );
     channeled   = true;
     tick_action = new arcane_missiles_tick_t( player );
+  }
+
+  // Missile Barrage (400589): prossimo Arcane Missiles -50% durata canalizzata e -100% costo (dati DBC).
+  double execute_time_pct_multiplier() const override
+  {
+    double m = mage_spell_t::execute_time_pct_multiplier();
+    auto p   = static_cast<const mage_t*>( this->player );
+    if ( p->buff.missile_barrage && p->buff.missile_barrage->up() )
+      m *= 1.0 + p->buff.missile_barrage->data().effectN( 1 ).percent();
+    return m;
+  }
+
+  double cost_pct_multiplier() const override
+  {
+    double m = mage_spell_t::cost_pct_multiplier();
+    auto p   = static_cast<const mage_t*>( this->player );
+    if ( p->buff.missile_barrage && p->buff.missile_barrage->up() )
+      m *= 1.0 + p->buff.missile_barrage->data().effectN( 3 ).percent();
+    return m;
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    bool barrage = p->buff.missile_barrage && p->buff.missile_barrage->up();
+
+    spell_t::execute();
+
+    if ( barrage )
+      p->buff.missile_barrage->expire();
   }
 };
 
@@ -409,12 +552,6 @@ struct arcane_blast_t : public mage_spell_t
     return p->buff.arcane_blast_stacks ? p->buff.arcane_blast_stacks->check() : 0;
   }
 
-  double composite_total_spell_power() const override
-  {
-    auto p = static_cast<const mage_t*>( this->player );
-    return mage_spell_t::composite_total_spell_power() + 0.12 * p->intellect() * stacks();
-  }
-
   double cost() const override
   {
     return mage_spell_t::cost() * ( 1.0 + 1.00 * stacks() );
@@ -427,8 +564,17 @@ struct arcane_blast_t : public mage_spell_t
     spell_t::execute();
 
     // Ogni cast (non solo gli hit) aggiunge uno stack, effetto usato dal cast successivo
+    // Arcane Charges (400573): la durata (18s) parte dal primo stack; gli stack successivi non la rinnovano.
     if ( p->buff.arcane_blast_stacks )
-      p->buff.arcane_blast_stacks->trigger();
+    {
+      if ( p->buff.arcane_blast_stacks->up() )
+        p->buff.arcane_blast_stacks->increment();
+      else
+        p->buff.arcane_blast_stacks->trigger();
+    }
+
+    // Missile Barrage: 20%/40% per rank su Arcane Blast
+    p->proc_missile_barrage( true );
 
     p->proc_clearcasting();
   }
@@ -444,6 +590,17 @@ struct arcane_wrath_t : public mage_spell_t
   {
     parse_options( options_str );
   }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+
+    spell_t::execute();
+
+    // Missile Barrage: meta' della chance di Arcane Blast (10% rank 1, 20% rank 2)
+    if ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT )
+      p->proc_missile_barrage( false );
+  }
 };
 
 // ---------------------------------------------------------------------------
@@ -455,6 +612,15 @@ struct pyroblast_t : public mage_spell_t
     mage_spell_t( "pyroblast", player, player->rank.pyroblast.find_rank()->spell() )
   {
     parse_options( options_str );
+  }
+
+  // WoWSims (fire APL): Pyroblast quando Heating Up e' a 3 stack (o Hot Streak attivo).
+  bool ready() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    if ( !( p->buff.hot_streak && p->buff.hot_streak->up() ) && p->buff.heating_up->check() < 3 )
+      return false;
+    return mage_spell_t::ready();
   }
 
   // Hot Streak: cast istantaneo. Heating Up: -25%/stack del cast time (max 3).
@@ -470,13 +636,16 @@ struct pyroblast_t : public mage_spell_t
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Il cast time (e quindi Hot Streak / Heating Up) viene letto da spell_t::execute():
-    // i buff si consumano dopo, a cast iniziato.
+    // Presence of Mind rende il cast istantaneo: in quel caso Heating Up non si consuma (WoWSims).
+    bool pom_instant = p->buff.presence_of_mind && p->buff.presence_of_mind->up();
+
+    // Il cast time (e quindi Heating Up) viene letto da spell_t::execute(): i buff si consumano dopo.
     spell_t::execute();
 
     if ( p->buff.hot_streak && p->buff.hot_streak->up() )
       p->buff.hot_streak->expire();
-    p->buff.heating_up_stacks = 0;
+    if ( !pom_instant )
+      p->buff.heating_up->expire();
 
     // Master of Elements: refund mana on fire crit
     p->proc_master_of_elements( this->last_resource_cost );
@@ -506,6 +675,13 @@ struct combustion_t : public mage_spell_t
     auto p = static_cast<mage_t*>( this->player );
     if ( p->buff.combustion_active )
       return false;
+    // WoWSims (fire APL): Combustion quando Fire Vulnerability e' a 5 stack sul bersaglio.
+    if ( p->buff.talent_improved_scorch.ok() && this->target )
+    {
+      auto& fv = p->get_target_data( this->target )->debuff.fire_vulnerability;
+      if ( !fv || fv->check() < fv->max_stack() )
+        return false;
+    }
     return mage_spell_t::ready();
   }
 
@@ -549,6 +725,10 @@ struct ice_lance_t : public mage_spell_t
     // Restore base_dd_multiplier to prevent accumulation across casts
     this->base_dd_multiplier = save_multiplier;
 
+    // Winter's Chill: Ice Lance potenziato (bersaglio Frozen) puo' applicare lo stack
+    if ( p->is_frozen() && ( this->execute_state->result == RESULT_HIT || this->execute_state->result == RESULT_CRIT ) )
+      p->proc_winters_chill( this->target );
+
     // Consume Fingers of Frost charge after using it on frozen target
     // is_frozen() = buff.fingers_of_frost->up(), auto-clears when charges hit 0
     if ( p->is_frozen() )
@@ -563,6 +743,26 @@ struct ice_lance_t : public mage_spell_t
 // ---------------------------------------------------------------------------
 // Evocation — canalizzato, restituisce mana
 // ---------------------------------------------------------------------------
+// Tick del canale Evocation (ogni 1s, effect 3 di 12051): aura "Modify Power Regen% +1500%" (effect 1).
+// La rigenerazione base e' gia' nel motore; l'aura aggiunge percent() * rigenerazione base per tick.
+struct evocation_tick_t : public mage_spell_t
+{
+  evocation_tick_t( mage_t* player ) :
+    mage_spell_t( "evocation_tick", player, player->find_spell( 12051 ) )
+  {
+    background = dual = true;
+    harmful = false;
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    double secs = this->data().effectN( 3 ).period().total_seconds();
+    double bonus = this->data().effectN( 1 ).percent() * p->resource_regen_per_second( RESOURCE_MANA ) * secs;
+    p->resource_gain( RESOURCE_MANA, bonus, p->get_gain( "evocation" ) );
+  }
+};
+
 struct evocation_t : public mage_spell_t
 {
   evocation_t( mage_t* player, util::string_view options_str ) :
@@ -571,6 +771,8 @@ struct evocation_t : public mage_spell_t
     parse_options( options_str );
     channeled = true;
     harmful = false;
+    tick_action = new evocation_tick_t( player );
+    base_tick_time = this->data().effectN( 3 ).period();
   }
 };
 
@@ -616,26 +818,14 @@ struct presence_of_mind_t : public mage_spell_t
     harmful = false;
   }
 
-  timespan_t execute_time_flat_modifier() const override
-  {
-    // Se Presence of Mind buff è attivo, cast time = 0 (istantaneo)
-    if ( static_cast<const mage_t*>( this->player )->buff.presence_of_mind
-         && static_cast<const mage_t*>( this->player )->buff.presence_of_mind->up() )
-      return timespan_t::from_seconds( -999 );
-    return 0_ms;
-  }
-
   void execute() override
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Cooldown: se non è pronto (up=ready, !up=in cooldown), esci
-    auto cd = p->get_cooldown( "presence_of_mind" );
-    if ( cd && !cd->up() )
-      return;  // cooldown ancora attivo, non lanciare
-
-    // Lo spell 12043 gestisce buff e cooldown automaticamente
+    // Cooldown 180s (spell 12043) avviato da spell_t::execute(); il buff (aura infinita, consumata
+    // dal prossimo incantesimo con tempo di lancio < 10s) va attivato esplicitamente.
     spell_t::execute();
+    p->buff.presence_of_mind->trigger();
   }
 
   double cost_pct_multiplier() const override
@@ -666,8 +856,10 @@ struct arcane_power_action_t : public mage_spell_t
     if ( p->buff.arcane_power && p->buff.arcane_power->up() )
       return;
 
-    // spell_t::execute() applica buff (15s) + avvia cooldown (180s) dallo spell data
+    // spell_t::execute() avvia il cooldown (180s) dallo spell data; il buff (15s) va attivato esplicitamente
+    // perche' lo spell 12042 non ha effetti di danno da cui il buff venga applicato.
     spell_t::execute();
+    p->buff.arcane_power->trigger();
   }
 };
 
@@ -1099,6 +1291,8 @@ void mage_t::init_spells()
   buff.talent_ice_barrier = find_talent_spell( talent_tree::CLASS, 11426 );
   buff.talent_fingers_of_frost = find_talent_spell( talent_tree::CLASS, 400647 );
   buff.talent_winters_chill = find_talent_spell( talent_tree::CLASS, 11180 );
+  buff.talent_improved_scorch = find_talent_spell( talent_tree::CLASS, 11095 );
+  buff.talent_missile_barrage = find_talent_spell( talent_tree::CLASS, 400588 );
   buff.talent_shatter = find_talent_spell( talent_tree::CLASS, 11170 );
 
   // Talenti rilevati con successo
@@ -1143,11 +1337,14 @@ void mage_t::create_buffs()
   // Arcane Power buff — gestito da spell 12042 (duration 15s, cooldown 180s)
   buff.arcane_power = make_buff( this, "arcane_power", find_spell( 12042 ) );
 
+  // Missile Barrage (400589): prossimo Arcane Missiles piu' corto e gratuito (15s)
+  buff.missile_barrage = make_buff( this, "missile_barrage", find_spell( 400589 ) );
+
   // Combustion buff — spell 11129 (15s, max 3 stacks, +10% crit/fire hit/rank)
   buff.combustion = make_buff( this, "combustion", find_spell( 11129 ) );
 
   // Heating Up buff — 2 stack, 20s, genera Hot Streak quando Pyroblast lo consuma
-  buff.heating_up = make_buff( this, "heating_up", find_spell( 400624 ) );
+  buff.heating_up = make_buff( this, "heating_up", find_spell( 400625 ) );
 
   // Hot Streak buff — rende Pyroblast istantaneo quando consumato
   buff.hot_streak = make_buff( this, "hot_streak", find_spell( 48108 ) );
@@ -1279,6 +1476,53 @@ void mage_t::init_special_effects()
   // TODO: Ingame test needed -- Heating Up driver on Frostfire Bolt (counts for Fire crit?)
 }
 
+/* ==========================================================================
+ * Target data — debuff sul bersaglio (Fire Vulnerability, Winter's Chill)
+ * ==========================================================================
+ */
+mage_td_t::mage_td_t( player_t& target, mage_t& p ) : actor_target_data_t( &target, &p )
+{
+  auto make_debuff = [ this, &target ]( bool b, const char* name, const spell_data_t* spell ) {
+    return buff_t::make_buff_fallback<buff_t>( target.is_enemy() && b, *this, name, spell );
+  };
+
+  // Fire Vulnerability (22959): applicata da Scorch con Improved Scorch (11095)
+  debuff.fire_vulnerability = make_debuff( p.buff.talent_improved_scorch.ok(), "fire_vulnerability", p.find_spell( 22959 ) );
+
+  // Winter's Chill (12579): applicato dai colpi di Gelo con Winter's Chill (11180)
+  debuff.winters_chill = make_debuff( p.buff.talent_winters_chill.ok(), "winters_chill", p.find_spell( 12579 ) );
+}
+
+// Missile Barrage (400588): chance per rank 20/40% su Arcane Blast; Arcane Wrath, Fireball, Frostbolt e
+// Frostfire Bolt hanno meta' di quella chance (descrizione del talento e DBC 400588, effect 1).
+void mage_t::proc_missile_barrage( bool arcane_blast )
+{
+  if ( !buff.talent_missile_barrage.ok() )
+    return;
+  double chance = buff.talent_missile_barrage.rank() == 1 ? 0.20 : 0.40;
+  if ( !arcane_blast )
+    chance /= 2.0;
+  if ( sim->rng().roll( chance ) )
+    buff.missile_barrage->trigger();
+}
+
+// Winter's Chill (11180): 20%/rank di stack sul bersaglio (max 5, durata 15s, dati DBC 12579).
+void mage_t::proc_winters_chill( player_t* target )
+{
+  if ( !buff.talent_winters_chill.ok() || !target )
+    return;
+  double chance = 0.20 * buff.talent_winters_chill.rank();
+  if ( sim->rng().roll( chance ) )
+    get_target_data( target )->debuff.winters_chill->trigger();
+}
+
+void mage_t::reset()
+{
+  player_t::reset();
+  for ( auto& charges : mana_gem_charges )
+    charges = 1;
+}
+
 /*
  * Clearcasting proc: se il talento Arcane Concentation è preso,
  * la probabilità di trigger è 2% per punto talento (ranks 1-5: 10/20/30/40/50%).
@@ -1310,32 +1554,20 @@ void mage_t::proc_clearcasting()
  */
 void mage_t::proc_heating_up( const action_state_t* s )
 {
-  // Dati DBC (48108): 2 crit di fuoco consecutivi con Fireball, Fire Blast, Scorch, Living Bomb, Frostfire Bolt
-  // → Pyroblast istantaneo. Un hit non critico azzera la sequenza.
-  // Chance del proc non modellata (DBC proc chance 101%): trattata come 100%. TODO: verifica in gioco.
-  if ( !s )
+  // Heating Up (400625, DBC): ogni crit non periodico di Fireball / Frostfire Bolt / Fire Blast / Scorch
+  // aggiunge uno stack (max 3, durata 20s). Ogni stack riduce del 25% il cast time della prossima Pyroblast.
+  // Fire Blast aggiunge uno stack in piu' ad ogni danno (anche senza crit), come WoWSims.
+  // Hot Streak (48108) non e' nel modello WoWSims del Fuoco: nessun proc qui.
+  if ( !s || !buff.talent_heating_up.ok() )
     return;
 
-  if ( s->result != RESULT_CRIT )
-  {
-    buff.consecutive_fire_crits = 0;
-    return;
-  }
+  bool fire_blast = s->action && s->action->name_str == "fire_blast";
+  bool landed     = s->result == RESULT_HIT || s->result == RESULT_CRIT;
 
-  if ( buff.talent_heating_up.ok() )
-  {
-    // Heating Up (400624 / 400625): ogni crit non periodico riduce il cast time della prossima Pyroblast
-    // del 25%, max 3 stack, durata 20s (non modellata la scadenza: TODO).
-    if ( buff.heating_up_stacks < 3 )
-      ++buff.heating_up_stacks;
-  }
-
-  if ( ++buff.consecutive_fire_crits >= 2 )
-  {
-    if ( buff.hot_streak )
-      buff.hot_streak->trigger();
-    buff.consecutive_fire_crits = 0;
-  }
+  if ( s->result == RESULT_CRIT )
+    buff.heating_up->trigger();
+  if ( fire_blast && landed )
+    buff.heating_up->trigger();
 }
 
 /* ==========================================================================
@@ -1529,11 +1761,129 @@ double mage_t::heating_up_cast_multiplier() const
 {
   if ( !buff.talent_heating_up.ok() )
     return 1.0;
-  return 1.0 - 0.25 * buff.heating_up_stacks;
+  return 1.0 - 0.25 * buff.heating_up->check();
 }
+
+namespace {
+
+// ---------------------------------------------------------------------------
+// Mana gems — Conjure Mana Ruby/Citrine/Jade/Agate (10054, 10053, 3552, 759). Come WoWSims: una carica
+// per gemma a inizio combattimento (conjured prima del pull). Ripristino da Replenish Mana
+// (10058 / 10057 / 10052 / 5405, effect 1). Cooldown condiviso 120s (categoria dell'oggetto).
+// Usata solo se il mana ci sta: mana + ripristino <= max. Si usa per prima la gemma superiore.
+// ---------------------------------------------------------------------------
+struct mana_gem_t : public mage_spell_t
+{
+  static constexpr unsigned gem_replenish[] = { 10058, 10057, 10052, 5405 };  // Ruby, Citrine, Jade, Agate
+
+  mana_gem_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "mana_gem", player, player->find_spell( 10058 ) )
+  {
+    parse_options( options_str );
+    harmful     = false;
+    trigger_gcd = 0_ms;
+  }
+
+  int gem_index() const
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    for ( size_t i = 0; i < mage_t::NUM_MANA_GEMS; i++ )
+      if ( p->mana_gem_charges[ i ] > 0 )
+        return static_cast<int>( i );
+    return -1;
+  }
+
+  double gem_mana( int i ) const
+  {
+    return this->player->find_spell( gem_replenish[ i ] )->effectN( 1 ).average( this->player );
+  }
+
+  bool ready() override
+  {
+    int i = gem_index();
+    if ( i < 0 )
+      return false;
+    if ( this->player->resources.current[ RESOURCE_MANA ] + gem_mana( i ) > this->player->resources.max[ RESOURCE_MANA ] )
+      return false;
+    return mage_spell_t::ready();
+  }
+
+  void execute() override
+  {
+    auto p = static_cast<mage_t*>( this->player );
+    int i  = gem_index();
+    if ( i < 0 )
+      return;
+    p->mana_gem_charges[ i ]--;
+    p->resource_gain( RESOURCE_MANA, gem_mana( i ), p->get_gain( "mana_gem" ) );
+    this->cooldown->start( 120_s );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// Wand (Shoot, spell 5019): attacco a distanza automatico con l'arma nello slot ranged.
+// Lo sparo perso mentre si lancia o si canalizza (il wand non spara durante un cast).
+// ---------------------------------------------------------------------------
+struct wand_shoot_attack_t : public ranged_attack_t
+{
+  wand_shoot_attack_t( mage_t* player ) :
+    ranged_attack_t( "shoot", player, player->find_spell( 5019 ) )
+  {
+    weapon            = &player->equipped_weapons[ SLOT_RANGED ];
+    weapon_multiplier = 1.0;
+    base_execute_time = weapon->swing_time;
+    school            = SCHOOL_PHYSICAL;
+    trigger_gcd       = 0_ms;
+    background        = true;
+    repeating         = true;
+    may_crit          = true;
+  }
+
+  result_e calculate_result( action_state_t* s ) const override
+  {
+    auto p = static_cast<const mage_t*>( this->player );
+    if ( p->executing || p->channeling )
+      return RESULT_MISS;
+    return ranged_attack_t::calculate_result( s );
+  }
+};
+
+struct shoot_t : public mage_spell_t
+{
+  shoot_t( mage_t* player, util::string_view options_str ) :
+    mage_spell_t( "shoot", player, player->find_spell( 5019 ) )
+  {
+    parse_options( options_str );
+    harmful               = false;
+    trigger_gcd           = 0_ms;
+    ignore_false_positive = true;
+    player->ranged_attack = new wand_shoot_attack_t( player );
+  }
+
+  bool ready() override
+  {
+    return this->player->ranged_attack->execute_event == nullptr;
+  }
+
+  void execute() override
+  {
+    this->player->ranged_attack->schedule_execute();
+  }
+};
+
+}  // namespace
 
 action_t* mage_t::create_action( util::string_view name, util::string_view options_str )
 {
+  if ( name == "mana_gem" )
+    return new mana_gem_t( this, options_str );
+  if ( name == "shoot" )
+  {
+    if ( equipped_weapons[ SLOT_RANGED ].type == WEAPON_NONE )
+      return nullptr;
+    return new shoot_t( this, options_str );
+  }
+
   if ( name == "fireball" )
     return new fireball_t( this, options_str );
   if ( name == "frostbolt" )

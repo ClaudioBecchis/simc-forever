@@ -1,5 +1,31 @@
-mage="Arcano"
+# Arcane Mage lv60 — WoWSims preset Arcane (talenti) + gear PreRaidArcane (equip. WoWSims)
+
+mage="ArcanoEq"
 level=60
 race=human
 spec=arcane
-class_talents=130539:5/130536:5/130528:5/130529:3/130530:5/130527:3
+class_talents=s11237:5/s11210:2/s11213:5/s400588:2/s11247:2/s11242:3/s400574:1/s11255:1/s18462:3/s1326079:1/s12043:1/s11232:5/s15058:3/s12042:1/s18459:5/s11069:5/s11108:3/s29438:3
+
+# Consumabili come WoWSims (DefaultConsumables): Flask of Supreme Power, Brilliant Wizard Oil (mano principale)
+# Elisir e cibo non esprimibili da nome in questo SimC: vedi RAPPORTO.
+flask=flask_of_supreme_power
+temporary_enchant=main_hand:brilliant_wizard_oil
+
+# Equipaggiamento (id da item_data; enchant_id = id numerico WoWSims)
+head=,id=226935,enchant_id=2544
+neck=,id=22403,enchant_id=8218
+shoulder=,id=226936
+back=,id=272411
+chest=,id=14152,enchant_id=1893
+wrist=,id=226929,enchant_id=7665
+hands=,id=226930,enchant_id=7647
+waist=,id=18405
+legs=,id=226933,enchant_id=2544
+feet=,id=226931,enchant_id=8492
+finger1=,id=272406
+finger2=,id=12543
+trinket1=,id=22268
+trinket2=,id=13968
+main_hand=,id=22383,enchant_id=8217
+off_hand=,id=19315
+ranged=,id=13938

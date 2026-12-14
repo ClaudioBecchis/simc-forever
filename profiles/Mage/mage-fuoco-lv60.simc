@@ -1,8 +1,30 @@
-# Fire Mage lv60 — WoWSims preset DeepFire
-# Talenti: 0502052001001-55500001230133031-003
+# Fire Mage lv60 — WoWSims preset DeepFire (talenti) + gear PreRaidFire (equip. WoWSims)
 
-mage="ProvaFuoco"
+mage="FuocoEq"
 level=60
 race=human
 spec=fire
-class_talents=all
+class_talents=s11237:5/s11210:2/s11213:5/s400588:2/s400574:1/s18462:1/s18459:5/s11069:5/s11119:5/s11366:1/s11078:2/s11095:3/s400624:1/s29074:3/s11115:3/s11124:3/s11129:1/s29438:3
+
+# Consumabili come WoWSims (DefaultConsumables): Flask of Supreme Power, Brilliant Wizard Oil (mano principale)
+# Elisir e cibo non esprimibili da nome in questo SimC: vedi RAPPORTO.
+flask=flask_of_supreme_power
+temporary_enchant=main_hand:brilliant_wizard_oil
+
+# Equipaggiamento (id da item_data; enchant_id = id numerico WoWSims)
+head=,id=226935,enchant_id=2544
+neck=,id=22403,enchant_id=8218
+shoulder=,id=226936
+back=,id=272411
+chest=,id=14152,enchant_id=8492
+wrist=,id=226929,enchant_id=7665
+hands=,id=226930,enchant_id=8492
+waist=,id=18405
+legs=,id=226933,enchant_id=2544
+feet=,id=226931,enchant_id=8492
+finger1=,id=272406
+finger2=,id=22339
+trinket1=,id=272438
+trinket2=,id=13968
+main_hand=,id=944,enchant_id=7662
+ranged=,id=13938

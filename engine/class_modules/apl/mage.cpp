@@ -33,7 +33,9 @@ std::string temporary_enchant( const player_t* )
 }
 
 // ---------------------------------------------------------------------------
-// Fire rotation: fireball → scorch (solo debuff), pyroblast (Hot Streak), combustion
+// Fire rotation (ordine di WoWSims deepFire): Combustion con Fire Vulnerability a 5 stack,
+// Pyroblast con Hot Streak, Arcane Missiles con Missile Barrage, Fire Blast sul cooldown,
+// Scorch per mantenere Fire Vulnerability, Fireball filler.
 // ---------------------------------------------------------------------------
 void fire_rotation( action_priority_list_t* default_, mage_t* m )
 {
@@ -43,29 +45,42 @@ void fire_rotation( action_priority_list_t* default_, mage_t* m )
   // Evocation — mana recovery quando troppo basso per Fireball
   default_->add_action( "evocation,if=mana.pct<10" );
 
-  // Combustion — cooldown 180s, usa quando disponibile
+  // Combustion — cooldown 180s; la condizione (Fire Vulnerability a 5 stack) e' in ready()
   if ( m->buff.talent_combustion.ok() )
     default_->add_action( "combustion,if=cooldown.combustion.up" );
 
-  // Pyroblast — quando Hot Streak attivo (istantaneo)
-  default_->add_action( "pyroblast,if=buff.hot_streak.up" );
+  // Pyroblast — con Heating Up a 3 stack (la condizione e' in ready())
+  if ( m->buff.talent_heating_up.ok() )
+    default_->add_action( "pyroblast" );
+
+  // Arcane Missiles — solo con Missile Barrage attivo
+  if ( m->buff.talent_missile_barrage.ok() )
+    default_->add_action( "arcane_missiles,if=buff.missile_barrage.up" );
 
   // Fire Blast — sul cooldown: crit di fuoco che alimentano Heating Up / Hot Streak e Combustion
   default_->add_action( "fire_blast,if=cooldown.fire_blast.up" );
 
-  // Fireball — filler principale. Scorch NON e' filler: senza Improved Scorch (non modellato) non serve.
+  // Scorch — mantiene Fire Vulnerability (Improved Scorch) a 5 stack; la condizione e' in ready()
+  if ( m->buff.talent_improved_scorch.ok() )
+    default_->add_action( "scorch" );
+
+  // Fireball — filler principale
   default_->add_action( "fireball" );
 
   // Flamestrike / Blast Wave — AoE disabilitati in single-target: t.target_count non disponibile in SimC 1.60
 }
 
 // ---------------------------------------------------------------------------
-// Frost rotation: frostbolt → cone_of_cold, ice_lance, cold_snap, ice_barrier
+// Frost rotation (ordine di WoWSims frost): Cono del Gelo a 5 stack di Winter's Chill,
+// Ice Lance con Fingers of Frost, Frostbolt filler.
 // ---------------------------------------------------------------------------
 void frost_rotation( action_priority_list_t* default_, mage_t* m )
 {
   if ( !m )
     return;
+
+  // Evocation — mana recovery quando <10% (come WoWSims: major cooldown mana)
+  default_->add_action( "evocation,if=mana.pct<10" );
 
   // Cold Snap — resetta cooldown frost quando disponibile (usare strategicamente)
   if ( m->buff.talent_cold_snaps.ok() )
@@ -75,22 +90,22 @@ void frost_rotation( action_priority_list_t* default_, mage_t* m )
   if ( m->buff.talent_ice_barrier.ok() )
     default_->add_action( "ice_barrier,if=cooldown.ice_barrier.up" );
 
-  // Ice Lance — quando il bersaglio è Frozen (FoF o Winter's Chill)
-  // target.frozen non esiste in SimC 1.60: si usa fingers_of_frost come proxy
+  // Cono del Gelo — solo con Winter's Chill a 5 stack (la condizione e' in ready())
+  if ( m->buff.talent_winters_chill.ok() )
+    default_->add_action( "cone_of_cold" );
+
+  // Ice Lance — quando il bersaglio è Frozen (FoF)
   if ( m->buff.talent_ice_lance.ok() )
     default_->add_action( "ice_lance,if=buff.fingers_of_frost.up" );
 
   // Frostbolt — main cast
   default_->add_action( "frostbolt" );
-
-  // Cone of Cold / Blizzard — AoE disabilitati in single-target: t.target_count non disponibile in SimC 1.60
-
-  // Frost Nova — CC quando il bersaglio è vivo e lontano
-  default_->add_action( "frost_nova" );
 }
 
 // ---------------------------------------------------------------------------
-// Arcane rotation: mana management, AP + AoW, AM channel, AB main cast
+// Arcane rotation (ordine di WoWSims arcane): Evocation sotto 10% mana, Arcane Power,
+// Presence of Mind prima di Arcane Wrath, Arcane Missiles con Missile Barrage,
+// Arcane Wrath sul cooldown, Fire Blast, Arcane Blast filler.
 // ---------------------------------------------------------------------------
 void arcane_rotation( action_priority_list_t* default_, mage_t* m )
 {
@@ -100,22 +115,25 @@ void arcane_rotation( action_priority_list_t* default_, mage_t* m )
   // Evocation — mana recovery quando <= 10%
   default_->add_action( "evocation,if=mana.pct<=10" );
 
-  // Arcane Power — +30% damage: usa quando CD disponibile
+  // Arcane Power — +30% danno e +30% costo per 15s, sul cooldown
   if ( m->buff.talent_arcane_power.ok() )
     default_->add_action( "arcane_power,if=cooldown.arcane_power.up" );
 
-  // Presence of Mind — annulla cast time: usa quando CD disponibile
-  // Prima di Arcane Wrath perché rende AoW istantaneo
+  // Presence of Mind — il prossimo incantesimo con cast < 10s diventa istantaneo (usato su Arcane Wrath)
   if ( m->buff.talent_presence_of_mind.ok() )
-    default_->add_action( "presence_of_mind,if=cooldown.presence_of_mind.up" );
+    default_->add_action( "presence_of_mind,if=cooldown.arcane_wrath.up" );
 
-  // Arcane Missiles — canalizza: il miglior danno per mana con i dati attuali (misurato: AM > AB con stack)
-  default_->add_action( "arcane_missiles" );
+  // Arcane Missiles — solo con Missile Barrage attivo (proc di Arcane Blast / Arcane Wrath)
+  if ( m->buff.talent_missile_barrage.ok() )
+    default_->add_action( "arcane_missiles,if=buff.missile_barrage.up" );
 
-  // Arcane Wrath — filler istantaneo/breve quando AM non e' disponibile
+  // Arcane Wrath — sul cooldown (6s)
   default_->add_action( "arcane_wrath" );
 
-  // Arcane Blast — fallback. Stack DBC 400573: +12% Int SP, +100% costo mana per stack (max 4): costoso, usato per ultimo.
+  // Fire Blast — sul cooldown quando disponibile
+  default_->add_action( "fire_blast,if=cooldown.fire_blast.up" );
+
+  // Arcane Blast — filler principale (stack DBC 400573: +12% Int SP e +100% costo per stack)
   default_->add_action( "arcane_blast" );
 }
 
@@ -148,6 +166,13 @@ void mage( player_t* p )
   // Check via debug_cast<mage_t*> to avoid modifying player_t base class
   auto m = debug_cast<mage_t*>( p );
 
+  // Wand (Shoot): attacco automatico con l'arma ranged, se presente (sparo perso mentre si lancia)
+  if ( p->equipped_weapons[ SLOT_RANGED ].type != WEAPON_NONE )
+    default_->add_action( "shoot" );
+
+  // Mana gems (Ruby > Citrine > Jade > Agate): usate quando il mana ci sta (mana + ripristino <= max)
+  default_->add_action( "mana_gem" );
+
   // Routing: determina la rotazione in base allo spec attivo.
   //
   // Priorità di detection (ordine critico):
@@ -157,10 +182,6 @@ void mage( player_t* p )
   //   4) Fire talents (combustion, heating_up) → fire
   //   5) Arcane talents (arcane_power, arcane_blast) → arcane
   //   6) Default: frost (il più comune per un Mago generico non specializzato)
-  //
-  // Quando class_talents=all attiva tutti i talenti (Fire + Frost),
-  // la detection per nome del profilo (init_spells) è l'unico modo
-  // corretto per distinguere Gelo da Fuoco.
   std::string spec = "frost";  // Default: frost (più comune, frostbolt filler)
   if ( m )
   {

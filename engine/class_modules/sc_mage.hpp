@@ -1,6 +1,21 @@
 #pragma once
 
 #include "player/player.hpp"
+#include "player/actor_target_data.hpp"
+
+struct mage_t;
+
+// Debuff sul bersaglio: Fire Vulnerability (Improved Scorch, 22959) e Winter's Chill (12579).
+struct mage_td_t final : public actor_target_data_t
+{
+  struct debuffs_t
+  {
+    buff_t* fire_vulnerability = nullptr;  // 22959: +3% fire damage taken per stack, max 5, 30s
+    buff_t* winters_chill      = nullptr;  // 12579: max 5 stacks, 15s, consumed by Cone of Cold
+  } debuff;
+
+  mage_td_t( player_t& target, mage_t& p );
+};
 
 // Forward declaration for APL talent checks
 struct mage_t final : public player_t
@@ -16,6 +31,18 @@ struct mage_t final : public player_t
   void init_spells() override;
   void create_buffs() override;
   void init_special_effects() override;
+  void reset() override;
+
+  target_specific_t<mage_td_t> target_data;
+
+  mage_td_t* get_target_data( player_t* target ) const override
+  {
+    assert( target );
+    mage_td_t*& td = target_data[ target ];
+    if ( !td )
+      td = new mage_td_t( *target, const_cast<mage_t&>( *this ) );
+    return td;
+  }
 
   struct
   {
@@ -47,6 +74,7 @@ struct mage_t final : public player_t
     player_talent_t talent_arcane_power;
     player_talent_t talent_presence_of_mind;
     player_talent_t talent_arcane_blast;
+    player_talent_t talent_missile_barrage;
     player_talent_t talent_combustion;
     player_talent_t talent_heating_up;
     player_talent_t talent_ice_lance;
@@ -67,21 +95,25 @@ struct mage_t final : public player_t
     buff_t* heating_up = nullptr;
     buff_t* hot_streak = nullptr;
     buff_t* fingers_of_frost = nullptr;
+    buff_t* missile_barrage = nullptr;      // 400589: next Arcane Missiles channel shorter and free
     buff_t* arcane_blast_stacks = nullptr;  // Stacking buff da spell 400573 (Intellect+spell dmg)
     buff_t* combustion = nullptr;
     buff_t* shatter_crit = nullptr;   // Shatter crit bonus buff
     buff_t* ice_barrier = nullptr;    // Ice Barrier absorb buff
-    buff_t* winter_chill_debuff = nullptr; // Winter's Chill debuff on target
     player_talent_t talent_ignite;    // Ignite talent (11119) — grants the DoT mechanic
     action_t* ignite_spell_action = nullptr;  // residual Ignite DoT (spell 412538), created in init_spells()
     int32_t consecutive_fire_crits = 0;  // Hot Streak: consecutive fire crits (reset by non-crit)
-    int32_t heating_up_stacks = 0;       // Heating Up (400624): Pyroblast cast-time stacks, max 3
     bool combustion_active = false;      // Combustion (11129) active until n fire crits
     int32_t combustion_stacks = 0;       // +10% fire crit per fire hit, max 10 (spell 28682)
     int32_t combustion_crits_left = 0;   // non-periodic fire crits remaining before Combustion ends
     int32_t fingers_of_frost_charges = 0;
     timespan_t last_fingers_of_frost_refresh = timespan_t::min();
   } buff;
+
+  // Mana gems (Conjure Mana Ruby/Citrine/Jade/Agate): una carica per gemma a inizio combattimento
+  // (come WoWSims: conjured prima del pull). Ordine d'uso: Ruby, Citrine, Jade, Agate.
+  static constexpr size_t NUM_MANA_GEMS = 4;
+  int32_t mana_gem_charges[ NUM_MANA_GEMS ] = { 1, 1, 1, 1 };
 
   // Shatter: +crit vs Frozen targets (computed from talent rank)
   double shatter_crit_value() const;
@@ -110,6 +142,8 @@ struct mage_t final : public player_t
   void proc_master_of_elements( double mana_base );
   void proc_frostbite( player_t* target );
   void proc_improved_scorch( player_t* target );
+  void proc_missile_barrage( bool arcane_blast );
+  void proc_winters_chill( player_t* target );
   void trigger_fingers_of_frost();
   void apply_ignite( player_t* target, double crit_amount );
   void fire_damage_impact( action_t* a, action_state_t* s );

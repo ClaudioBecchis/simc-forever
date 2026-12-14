@@ -1,8 +1,30 @@
-# Frost Mage lv60 — WoWSims preset FrostMed
-# Talenti: 2032250100003--053500001121331251
+# Frost Mage lv60 — WoWSims preset FrostMed (talenti) + gear PreRaidFrost (equip. WoWSims)
 
-mage="ProvaGelo"
+mage="GeloEq"
 level=60
 race=human
 spec=frost
-class_talents=all
+class_talents=s6057:2/s28574:3/s11210:2/s29441:2/s11213:5/s11247:1/s18462:3/s11070:5/s29438:3/s11207:5/s11185:1/s1312002:1/s16757:2/s11958:1/s11170:3/s11190:3/s12472:1/s400647:2/s11180:5/s11426:1
+
+# Consumabili come WoWSims (DefaultConsumables): Flask of Supreme Power, Brilliant Wizard Oil (mano principale)
+# Elisir e cibo non esprimibili da nome in questo SimC: vedi RAPPORTO.
+flask=flask_of_supreme_power
+temporary_enchant=main_hand:brilliant_wizard_oil
+
+# Equipaggiamento (id da item_data; enchant_id = id numerico WoWSims)
+head=,id=226935,enchant_id=2544
+neck=,id=22403,enchant_id=8218
+shoulder=,id=226936
+back=,id=272411
+chest=,id=14152,enchant_id=8492
+wrist=,id=226929,enchant_id=7665
+hands=,id=226930,enchant_id=2615
+waist=,id=18405
+legs=,id=226933,enchant_id=2544
+feet=,id=226931,enchant_id=8492
+finger1=,id=272406
+finger2=,id=22339
+trinket1=,id=272438
+trinket2=,id=13968
+main_hand=,id=944,enchant_id=7662
+ranged=,id=19108
