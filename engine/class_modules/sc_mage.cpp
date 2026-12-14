@@ -739,9 +739,10 @@ struct combustion_t : public mage_spell_t
   {
     auto p = static_cast<mage_t*>( this->player );
 
-    // Attiva: stack a 0, durata fino a n crit non periodici di fuoco (n = 3, "Stacks 3 initial" di 11129)
+    // Attiva: durata fino a n crit non periodici di fuoco (n = 3, "Stacks 3 initial" di 11129). L'effect 2 di
+    // 11129 lancia subito 28682, quindi il bonus parte da 1 stack prima di ogni colpo (come WoWSims combustion.go).
     p->buff.combustion_active     = true;
-    p->buff.combustion_stacks     = 0;
+    p->buff.combustion_stacks     = 1;
     p->buff.combustion_crits_left = static_cast<int32_t>( this->data().initial_stacks() );
   }
 };
