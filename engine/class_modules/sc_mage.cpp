@@ -2027,39 +2027,6 @@ struct mana_gem_t : public mage_spell_t
 };
 
 // ---------------------------------------------------------------------------
-// Robe of the Archmage (14152): on-use 18385 Replenish Mana, Energize 500 mana con delta 0.5 (250-750).
-// Azione del modulo al posto di use_item: l'effetto generico dell'oggetto in questo SimC rende il mana due
-// volte (500 + 500, visto nel log) e usa i 60s di categoria dello spell invece dei 5 min dell'oggetto
-// (WoWSims db.json: onUse cooldownMs 300000). Fuori dal GCD, come un oggetto.
-// ---------------------------------------------------------------------------
-struct robe_of_the_archmage_t : public mage_spell_t
-{
-  robe_of_the_archmage_t( mage_t* player, util::string_view options_str ) :
-    mage_spell_t( "robe_of_the_archmage", player, player->find_spell( 18385 ) )
-  {
-    parse_options( options_str );
-    harmful     = false;
-    trigger_gcd = 0_ms;
-    cooldown->duration = 300_s;
-  }
-
-  bool ready() override
-  {
-    if ( this->player->items[ SLOT_CHEST ].parsed.data.id != 14152 )
-      return false;
-    return mage_spell_t::ready();
-  }
-
-  void execute() override
-  {
-    const auto& e = data().effectN( 1 );
-    double mana   = rng().range( e.min( this->player ), e.max( this->player ) );
-    this->player->resource_gain( RESOURCE_MANA, mana, this->player->get_gain( "robe_of_the_archmage" ) );
-    cooldown->start();
-  }
-};
-
-// ---------------------------------------------------------------------------
 // Wand (Shoot, spell 5019): attacco a distanza automatico con l'arma nello slot ranged.
 // Lo sparo perso mentre si lancia o si canalizza (il wand non spara durante un cast).
 // ---------------------------------------------------------------------------
@@ -2116,8 +2083,6 @@ action_t* mage_t::create_action( util::string_view name, util::string_view optio
 {
   if ( name == "mana_gem" )
     return new mana_gem_t( this, options_str );
-  if ( name == "robe_of_the_archmage" )
-    return new robe_of_the_archmage_t( this, options_str );
   if ( name == "shoot" )
   {
     if ( equipped_weapons[ SLOT_RANGED ].type == WEAPON_NONE )
